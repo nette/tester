@@ -15,7 +15,6 @@ use function ord;
  * - the start/end line information about functions, classes, interfaces, traits and their methods
  * - the count of code lines
  * - the count of commented code lines
- *
  * @internal
  */
 class PhpParser

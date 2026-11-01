@@ -12,7 +12,6 @@ use function is_string;
 
 /**
  * Builds a chain of Assert constraints to use inside Assert::equal() for partial value matching.
- *
  * @method static self same($expected)
  * @method static self notSame($expected)
  * @method static self equal($expected)
@@ -33,7 +32,6 @@ use function is_string;
  * @method static self notNull()
  * @method static self hasKey(string|int $key)
  * @method static self hasNotKey(string|int $key)
- *
  * @method self andSame($expected)
  * @method self andNotSame($expected)
  * @method self andEqual($expected)
