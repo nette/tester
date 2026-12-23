@@ -1,6 +1,9 @@
 [Nette Tester](https://tester.nette.org): enjoyable unit testing
 ================================================================
 
+> [!WARNING]
+> Version 1.x has reached its end of support. Please upgrade to the [latest version](https://github.com/nette/tester).
+
 [![Downloads this Month](https://img.shields.io/packagist/dm/nette/tester.svg)](https://packagist.org/packages/nette/tester)
 [![Build Status](https://travis-ci.org/nette/tester.svg?branch=v1.x)](https://travis-ci.org/nette/tester)
 [![Build Status Windows](https://ci.appveyor.com/api/projects/status/github/nette/tester?branch=v1.x&svg=true)](https://ci.appveyor.com/project/dg/tester/branch/v1.x)
