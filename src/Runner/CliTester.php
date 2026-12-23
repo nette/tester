@@ -373,6 +373,7 @@ class CliTester
 		$time = time();
 		while (true) {
 			$state = [];
+			clearstatcache();
 			foreach ($this->options['--watch'] as $directory) {
 				foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory)) as $file) {
 					if (str_starts_with($file->getExtension(), 'php') && !str_starts_with($file->getBasename(), '.')) {
