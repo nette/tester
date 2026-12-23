@@ -383,13 +383,17 @@ class CliTester
 
 			if ($state !== $prev) {
 				$prev = $state;
+				if ($counter) {
+					echo "\n\n"; // leaves the status line
+				}
+
 				try {
 					$runner->run();
 				} catch (\ErrorException $e) {
 					$this->displayException($e);
 				}
 
-				echo "\n";
+				echo "\nWatching " . implode(', ', $this->options['--watch']) . "\n";
 				$time = time();
 			}
 
@@ -402,11 +406,7 @@ class CliTester
 				$idle .= ' sec';
 			}
 
-			echo 'Watching '
-				. implode(', ', $this->options['--watch'])
-				. " (idle for $idle) "
-				. str_repeat('.', ++$counter % 5)
-				. Ansi::clearLine();
+			echo "\r" . str_pad("(idle for $idle) " . str_repeat('.', ++$counter % 5), 30); // padding overwrites the previous text
 			sleep(2);
 		}
 	}
