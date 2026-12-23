@@ -44,6 +44,13 @@ Nette Tester 2.7 is compatible with PHP 8.1 to 8.6. Collecting and processing co
 
  <!---->
 
+Supported Versions
+------------------
+
+Version **2.7** is supported. Versions 2.6 and older have reached their end of support and receive no further fixes.
+
+ <!---->
+
 Writing Tests
 -------------
 
