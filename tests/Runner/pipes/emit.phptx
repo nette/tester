@@ -1,0 +1,13 @@
+<?php declare(strict_types=1);
+
+// Writes <size> bytes to both outputs, closes STDOUT and sleeps for <sleep> ms.
+require __DIR__ . '/data.php';
+
+[, $size, $sleep] = $argv;
+foreach (str_split(getPipeData((int) $size), 5000) as $chunk) {
+	fwrite(STDOUT, $chunk);
+	fwrite(STDERR, $chunk);
+}
+
+fclose(STDOUT);
+usleep((int) $sleep * 1000);

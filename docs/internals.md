@@ -113,15 +113,39 @@ second later if it still lives; it applies to discovery jobs too.
 
 **Child I/O:** the child's **stderr goes to a file, not a pipe**
 (`Job.pid-*.stderr` in the temp dir, read and deleted on finish, or a `tmpfile()`
-when no temp dir is set). Stdout handling is
-platform-forked for a reason: on Windows < PHP 8.5 the runner must keep reading
-the pipe with blocking `stream_get_contents`, otherwise a child producing more
-than the ~64 KB pipe buffer **deadlocks**; PHP 8.5+ on Windows has a fixed
-`stream_select` and uses the non-blocking path like Linux/macOS
-(`Job::isRunning`/`waitForActivity`). Keep the deadlock rationale in mind before
-"simplifying" that branch. Its price: on Windows < PHP 8.5 `isRunning` blocks until
-the child exits, so **the time limit is not enforced there**. For the same reason
-the synchronous path (`-j 1`) switches the pipe to non-blocking elsewhere.
+when no temp dir is set). **Stdout is a pipe that has to be read while the child
+runs:** a child that fills it (about 4 KB on Windows) stops and waits. The read must
+not block, otherwise one test holds up the others and their time limits.
+
+**Reading stdout on Windows:** PHP cannot make a pipe non-blocking there
+(`stream_set_blocking()` returns false), and reading an empty one waits. So `Job`
+asks `fstat()` how many bytes are waiting (`Job::getWaitingBytes`) and reads only
+those. PHP implements `fstat()` by `GetFileInformationByHandle()`, which returns the
+number of waiting bytes as the file size. This is observed behavior, the same on all
+supported PHP versions, not a guarantee: Microsoft says the function should not be
+used with pipes. It can break in two ways:
+
+- `fstat()` fails: `Job` falls back to the blocking read. The output is complete,
+  but as long as a read blocks, other tests wait and no time limit is checked.
+- `fstat()` returns 0 although data is waiting: a child with a larger output stops,
+  without a time limit forever. Nothing detects it at runtime, only
+  `Job.output.phpt` in CI on Windows.
+
+PHP may take more from the pipe than requested and keep the rest in its own buffer,
+which `fstat()` does not count, so `unread_bytes` has to be added.
+
+The official way is `stream_select()`, **usable once the minimum is PHP 8.5**; older
+versions report every pipe on Windows as ready. Its limits even then:
+
+- Even with a zero timeout it sleeps about 15 ms when nothing is ready
+  (php/php-src#25763), so call it once for all jobs, not for each.
+- It can watch at most 64 pipes. PHP 8.5 and 8.6 do not check the limit and may
+  crash, the development version of 8.7 returns false (php/php-src#14452), so the
+  jobs have to be split.
+
+Dead ends: with a `['socket']` descriptor the whole output may be lost when the child
+exits (seen on Windows with PHP 8.2 to 8.6). With a file, the output gets overwritten
+when a test passes its `STDOUT` to `proc_open()`.
 
 ## The runner↔child bridge: exit codes and environment variables
 
@@ -216,7 +240,7 @@ when touching this class (it is `@internal` and excluded from PHPStan).
 | Time limit | `Job::setTimeout`/`isRunning`, `TestHandler::resolveTimeout`/`assess` |
 | Job ordering by last result | `Runner::run`/`getLastResult` |
 | CLI grammar parsed from help text, hidden options | `Runner\CommandLine::__construct`, `CliTester::loadOptions` |
-| Child stderr file, Windows pipe deadlock | `Job::setTempDirectory`/`isRunning` |
+| Child stderr file, reading stdout on Windows | `Job::setTempDirectory`/`isRunning`/`getWaitingBytes` |
 | Coverage merge semantics | `CodeCoverage\Collector::save` |
 | Exit-code + env-var bridge | `Environment::handleException`/`exit`, `Job::Code*` (Skip=177, Fail=178, Error=255) |
 | Color decision & output channels | `Environment::setupColors`/`print` |

@@ -9,7 +9,7 @@ namespace Tester\Runner;
 
 use Tester\Helpers;
 use function count, is_array, is_resource;
-use const PHP_OS_FAMILY, PHP_VERSION_ID;
+use const PHP_OS_FAMILY;
 
 
 /**
@@ -26,6 +26,9 @@ class Job
 
 	/** waiting time between process activity check in microseconds */
 	public const RunSleep = 10000;
+
+	/** time in seconds to watch pipes on Windows before sleeping, because a writing process refills them much sooner than the sleep ends */
+	private const BusyWait = 0.0002;
 
 	/** @var string[]  environment variables for test */
 	private array $envVars;
@@ -153,16 +156,11 @@ class Job
 			fclose($pipes[2]);
 		}
 
-		if ($async) {
-			stream_set_blocking($this->stdout, enable: false); // on Windows does not work with proc_open()
-		} else {
-			if (PHP_OS_FAMILY !== 'Windows') {
-				// prevents isRunning() from blocking on the pipe until the process exits, so the timeout can be enforced
-				stream_set_blocking($this->stdout, enable: false);
-			}
+		stream_set_blocking($this->stdout, enable: false); // on Windows does not work with proc_open()
 
+		if (!$async) {
 			while ($this->isRunning()) {
-				usleep(self::RunSleep);
+				self::waitForActivity([$this]);
 			}
 		}
 	}
@@ -177,23 +175,7 @@ class Job
 			return false;
 		}
 
-		// PHP 8.5+ Windows: stream_select() works with pipes (PeekNamedPipe fix),
-		if (PHP_OS_FAMILY === 'Windows' && PHP_VERSION_ID >= 80500) {
-			$read = [$this->stdout];
-			$w = $e = [];
-			while (@stream_select($read, $w, $e, 0, 0) > 0) { // @ a signal may interrupt the call
-				$chunk = fread($this->stdout, 8192);
-				if ($chunk === false || $chunk === '') {
-					break;
-				}
-				$this->test->stdout .= $chunk;
-				$read = [$this->stdout];
-			}
-		} else {
-			// Linux/macOS: stream_get_contents() works without blocking
-			// Windows < 8.5: blocks, but is necessary to prevent deadlock when output exceeds pipe buffer (~64KB)
-			$this->test->stdout .= stream_get_contents($this->stdout);
-		}
+		$this->test->stdout .= self::readAvailable($this->stdout);
 
 		assert($this->proc !== null);
 		$status = proc_get_status($this->proc);
@@ -243,6 +225,19 @@ class Job
 		}
 
 		return false;
+	}
+
+
+	/**
+	 * Reads what is already available in the pipe.
+	 * @param  resource  $pipe
+	 */
+	private static function readAvailable($pipe): string
+	{
+		// Linux/macOS: reads without blocking
+		// Windows: a pipe always blocks, so only what is waiting in it is read
+		$length = PHP_OS_FAMILY === 'Windows' ? self::getWaitingBytes($pipe) : null;
+		return (string) stream_get_contents($pipe, $length);
 	}
 
 
@@ -303,15 +298,33 @@ class Job
 	 */
 	public static function waitForActivity(array $jobs): void
 	{
-		if (PHP_OS_FAMILY === 'Windows' && PHP_VERSION_ID < 80500) {
-			usleep(self::RunSleep);
+		$streams = array_filter(array_map(fn($job) => $job->stdout, $jobs), fn($stream) => $stream && !feof($stream));
+		if ($streams && PHP_OS_FAMILY !== 'Windows') {
+			$w = $e = [];
+			if (@stream_select($streams, $w, $e, 0, self::RunSleep) === false) { // @ a signal may interrupt the call
+				usleep(self::RunSleep);
+			}
 			return;
 		}
 
-		$streams = array_filter(array_map(fn($job) => $job->stdout, $jobs));
-		if ($streams) {
-			$w = $e = [];
-			@stream_select($streams, $w, $e, 0, self::RunSleep); // @ a signal may interrupt the call
-		}
+		$end = microtime(as_float: true) + self::BusyWait;
+		do {
+			if (array_filter($streams, fn($stream) => self::getWaitingBytes($stream) > 0)) {
+				return;
+			}
+		} while (microtime(as_float: true) < $end);
+
+		usleep(self::RunSleep);
+	}
+
+
+	/**
+	 * Returns the number of bytes waiting in the pipe on Windows and in the buffer of PHP, or null if it cannot be found out.
+	 * @param  resource  $pipe
+	 */
+	private static function getWaitingBytes($pipe): ?int
+	{
+		$stat = @fstat($pipe); // @ Windows does not guarantee it for pipes
+		return $stat ? $stat['size'] + stream_get_meta_data($pipe)['unread_bytes'] : null;
 	}
 }

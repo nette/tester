@@ -129,7 +129,7 @@ test('Exception in output handler terminates running jobs and ends all handlers'
 	$runner->threadCount = 2;
 	$runner->setEnvironmentVariable('TESTER_STOP_ON_FAIL_MARKER', $marker);
 	$runner->paths = [
-		__DIR__ . '/stop-on-fail/runtime-fail.phptx', // first, as on Windows < PHP 8.5 reading the output of a running job blocks
+		__DIR__ . '/stop-on-fail/runtime-fail.phptx',
 		__DIR__ . '/stop-on-fail/slow-pass.phptx',
 	];
 

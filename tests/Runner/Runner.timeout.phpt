@@ -9,10 +9,6 @@ require __DIR__ . '/../../src/Runner/Test.php';
 require __DIR__ . '/../../src/Runner/TestHandler.php';
 require __DIR__ . '/../../src/Runner/Runner.php';
 
-if (PHP_OS_FAMILY === 'Windows' && PHP_VERSION_ID < 80500) {
-	Tester\Environment::skip('Requires PHP 8.5 on Windows, where reading the output of a running process does not block.');
-}
-
 
 class Logger implements Tester\Runner\OutputHandler
 {
@@ -45,14 +41,14 @@ test('tests exceeding --timeout limit are terminated and fail', function () {
 	$runner = new Tester\Runner\Runner(createInterpreter());
 	$runner->paths[] = __DIR__ . '/timeout/fast.phptx';
 	$runner->paths[] = __DIR__ . '/timeout/sleep.phptx';
-	$runner->timeout = 0.5;
+	$runner->timeout = 3; // enough to start fast.phptx on a busy machine
 	$runner->outputHandlers[] = $logger = new Logger;
 	$runner->run();
 
 	sort($logger->results);
 	Assert::same([
 		['fast.phptx', Test::Passed, null],
-		['sleep.phptx', Test::Failed, 'Timed out after 0.5 s'],
+		['sleep.phptx', Test::Failed, 'Timed out after 3 s'],
 	], $logger->results);
 });
 

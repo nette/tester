@@ -56,8 +56,7 @@ panel; needs `-j` >= 2, otherwise falls back to console-lines).
   NOT auto-discovered** (used in Tester's own suite for fixtures). There is **no
   autoloading** - `tester.php` loads classes manually to avoid autoloader conflicts.
 - Code must run on all supported PHP versions; run changed tests on the lowest one
-  too, as the platform branches (Windows < PHP 8.5, DOM < PHP 8.4) behave differently;
-  on Windows < PHP 8.5 the test time limit (`--timeout`, `@timeout`) is not enforced.
+  too, as the version branches (DOM < PHP 8.4) behave differently.
 
 ## Working in this repo
 
