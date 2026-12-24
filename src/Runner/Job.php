@@ -196,8 +196,7 @@ class Job
 
 		$this->duration += microtime(as_float: true);
 
-		stream_set_blocking($this->stdout, true);
-		$this->test->stdout .= stream_get_contents($this->stdout);
+		$this->test->stdout .= self::readAvailable($this->stdout); // not to the end, a descendant of the process may keep the pipe open
 		fclose($this->stdout);
 
 		if ($this->stderrFile) {

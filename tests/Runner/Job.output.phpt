@@ -94,6 +94,18 @@ test('process that closed its output is not checked all the time', function () {
 });
 
 
+test('descendant that keeps the output open is not waited for', function () {
+	$job = createJob('descendant');
+	$job->run(async: true);
+	$start = microtime(as_float: true);
+	finishJobs([$job]);
+	$time = microtime(as_float: true) - $start;
+	Assert::true($time < 4, "waited for $time");
+	Assert::same(0, $job->getExitCode());
+	Assert::same('parent', $job->getTest()->stdout);
+});
+
+
 test('time limit of a synchronous job that writes nothing', function () {
 	$job = new Job(new Test(__DIR__ . '/timeout/sleep.phptx'), createInterpreter());
 	$job->setTimeout(1);

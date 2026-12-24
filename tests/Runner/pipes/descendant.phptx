@@ -1,0 +1,5 @@
+<?php declare(strict_types=1);
+
+// Starts a process that keeps STDOUT open and ends before it.
+echo 'parent';
+proc_open([PHP_BINARY, '-n', '-r', 'sleep(5); echo "late";'], [['null'], STDOUT, ['null']], $pipes);

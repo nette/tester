@@ -127,12 +127,18 @@ used with pipes. It can break in two ways:
 
 - `fstat()` fails: `Job` falls back to the blocking read. The output is complete,
   but as long as a read blocks, other tests wait and no time limit is checked.
-- `fstat()` returns 0 although data is waiting: a child with a larger output stops,
-  without a time limit forever. Nothing detects it at runtime, only
-  `Job.output.phpt` in CI on Windows.
+- `fstat()` returns 0 although data is waiting: the output is lost and a child with
+  a larger one stops, without a time limit forever. Nothing detects it at runtime,
+  only `Job.output.phpt` in CI on Windows.
 
 PHP may take more from the pipe than requested and keep the rest in its own buffer,
-which `fstat()` does not count, so `unread_bytes` has to be added.
+which `fstat()` does not count, so `unread_bytes` has to be added. Otherwise the end
+of the output is lost.
+
+**The final read takes only what is available, not everything up to the end of the
+pipe** (all platforms). A process started by the test may outlive it and keep the pipe
+open; waiting for it would block the runner without any time limit. What it writes
+after the test has ended is dropped.
 
 The official way is `stream_select()`, **usable once the minimum is PHP 8.5**; older
 versions report every pipe on Windows as ready. Its limits even then:
