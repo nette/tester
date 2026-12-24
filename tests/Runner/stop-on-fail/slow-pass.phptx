@@ -3,6 +3,10 @@
 require __DIR__ . '/../../bootstrap.php';
 
 
-usleep(400_000);
+// waits until the runner knows about the failure of the other test, but not forever
+for ($i = 0; $i < 1000 && !is_file(getenv('TESTER_STOP_ON_FAIL_RELEASE')); $i++) {
+	usleep(10_000);
+}
+
 file_put_contents(getenv('TESTER_STOP_ON_FAIL_MARKER'), 'done');
 Tester\Assert::true(true);
