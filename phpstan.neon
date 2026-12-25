@@ -18,11 +18,7 @@ parameters:
 			path: src/Framework/DomQuery.php
 		- # DomQuery: regex match group offsets
 			identifier: offsetAccess.notFound
-			count: 10
-			path: src/Framework/DomQuery.php
-		- # DomQuery: regex analysis false positive
-			identifier: identical.alwaysFalse
-			count: 1
+			count: 9
 			path: src/Framework/DomQuery.php
 
 		- # Edge case: with a registered onFailure handler exception() may return a Throwable that is not T; the documented contract still holds for the throw-on-failure default behaviour.

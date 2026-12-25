@@ -406,7 +406,7 @@ class Dumper
 			}
 
 			$line = $item['class'] === Assert::class
-				&& isset($item['function'], $item['file'])
+				&& isset($item['file'])
 				&& method_exists($item['class'], $item['function'])
 				&& strpos($tmp = (file($item['file']) ?: [])[$item['line'] - 1] ?? '', "::$item[function](")
 				? $tmp
