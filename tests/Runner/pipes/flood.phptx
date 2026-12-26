@@ -1,0 +1,8 @@
+<?php declare(strict_types=1);
+
+// Writes without a pause to STDOUT, or to STDERR when the first argument is 1.
+$stream = ($argv[1] ?? '') === '1' ? STDERR : STDOUT;
+$end = microtime(as_float: true) + 15;
+while (microtime(as_float: true) < $end) {
+	fwrite($stream, str_repeat('x', 10_000));
+}

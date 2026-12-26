@@ -1,6 +1,8 @@
 <?php declare(strict_types=1);
 
+$data = str_repeat('x', 10_000);
 $end = microtime(as_float: true) + 15;
 while (microtime(as_float: true) < $end) {
-	echo 'x'; // small writes keep the total size low
+	echo 'x';
+	hash('sha256', $data); // slows it down, so that it does not reach the maximum size of output
 }

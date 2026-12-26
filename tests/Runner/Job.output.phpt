@@ -115,11 +115,28 @@ test('time limit of a synchronous job that writes nothing', function () {
 });
 
 
-test('continuously writing processes delay neither the others nor the time limit', function () {
-	if (PHP_OS_FAMILY !== 'Windows') {
-		return; // elsewhere one check reads all output that keeps coming
+test('processes with too large output are terminated', function () {
+	$jobs = [createJob('flood'), createJob('flood', 1), $withFile = createJob('flood', 1)];
+	$withFile->setTempDirectory(Tester\Helpers::prepareTempDir(sys_get_temp_dir()));
+	foreach ($jobs as $job) {
+		$job->run(async: true);
 	}
 
+	finishJobs($jobs);
+	$jobs[] = $job = createJob('flood');
+	$job->run();
+
+	foreach ($jobs as $job) {
+		Assert::true($job->isOutputExceeded());
+		Assert::false($job->isTimedOut());
+		Assert::true($job->getDuration() < 10, "duration {$job->getDuration()}");
+		$size = strlen($job->getTest()->stdout . $job->getTest()->stderr);
+		Assert::true($size >= 10_000_000 && $size < 13_000_000, "size $size");
+	}
+});
+
+
+test('continuously writing processes delay neither the others nor the time limit', function () {
 	$writers = [createJob('endless'), createJob('endless')];
 	foreach ($writers as $job) {
 		$job->setTimeout(5);

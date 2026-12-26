@@ -111,6 +111,13 @@ handler throws.
 `Job::isRunning`, which terminates the process once it runs over and kills it a
 second later if it still lives; it applies to discovery jobs too.
 
+**Output limit:** a test whose stdout and stderr together exceed `Job::MaxOutput`
+megabytes is terminated in the same way and fails. The runner keeps the output of all
+running jobs in memory, so without the limit a test writing in an endless loop would
+exhaust it and end the whole run. The value lets 8 jobs, the default number, fit into
+the default `memory_limit`. One check reads at most 1 MB of stdout, otherwise a test
+that writes without a pause would hold up the others on Linux and macOS.
+
 **Child I/O:** the child's **stderr goes to a file, not a pipe**
 (`Job.pid-*.stderr` in the temp dir, read and deleted on finish, or a `tmpfile()`
 when no temp dir is set). **Stdout is a pipe that has to be read while the child
@@ -243,7 +250,7 @@ when touching this class (it is `@internal` and excluded from PHPStan).
 | Process isolation, TestCase two-phase + cache | `Runner\Job`, `TestHandler::initiateTestCase`/`finishTestCaseDiscovery`, `TestCase::sendMethodList` |
 | Jobs with a completion callback | `Runner::addJob`, `Runner::run` (`jobCallbacks`) |
 | Method-level metadata, attributes | `TestCase::resolveTestMeta`, `Tester\Attributes` |
-| Time limit | `Job::setTimeout`/`isRunning`, `TestHandler::resolveTimeout`/`assess` |
+| Time limit, output limit | `Job::setTimeout`/`isRunning`, `TestHandler::resolveTimeout`/`createLimitResult` |
 | Job ordering by last result | `Runner::run`/`getLastResult` |
 | CLI grammar parsed from help text, hidden options | `Runner\CommandLine::__construct`, `CliTester::loadOptions` |
 | Child stderr file, reading stdout on Windows | `Job::setTempDirectory`/`isRunning`/`getWaitingBytes` |

@@ -53,6 +53,18 @@ test('tests exceeding --timeout limit are terminated and fail', function () {
 });
 
 
+test('tests with too large output are terminated and fail', function () {
+	$runner = new Tester\Runner\Runner(createInterpreter());
+	$runner->paths[] = __DIR__ . '/pipes/flood.phptx';
+	$runner->outputHandlers[] = $logger = new Logger;
+	$runner->run();
+
+	Assert::same([
+		['flood.phptx', Test::Failed, 'Output exceeded 10 MB'],
+	], $logger->results);
+});
+
+
 test('@timeout annotation overrides the runner default', function () {
 	$runner = new Tester\Runner\Runner(createInterpreter());
 	$runner->paths[] = __DIR__ . '/timeout/annotated.phptx';

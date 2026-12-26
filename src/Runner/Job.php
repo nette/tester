@@ -8,7 +8,7 @@
 namespace Tester\Runner;
 
 use Tester\Helpers;
-use function count, is_array, is_resource;
+use function count, is_array, is_resource, strlen;
 use const PHP_OS_FAMILY;
 
 
@@ -26,6 +26,9 @@ class Job
 
 	/** waiting time between process activity check in microseconds */
 	public const RunSleep = 10000;
+
+	/** maximum size of the output in bytes; 8 jobs, the default number, have to fit into the default memory_limit */
+	public const MaxOutput = 10_000_000;
 
 	/** time in seconds to watch pipes on Windows before sleeping, because a writing process refills them much sooner than the sleep ends */
 	private const BusyWait = 0.0002;
@@ -50,6 +53,7 @@ class Job
 	private ?float $timeout = null;
 	private ?float $terminatedAt = null;
 	private bool $killed = false;
+	private bool $outputExceeded = false;
 
 
 	/** @param ?array<string, string>  $envVars */
@@ -109,7 +113,16 @@ class Job
 	 */
 	public function isTimedOut(): bool
 	{
-		return $this->terminatedAt !== null;
+		return $this->terminatedAt !== null && !$this->outputExceeded;
+	}
+
+
+	/**
+	 * Tells whether the test process has been terminated because its output exceeded the maximum size.
+	 */
+	public function isOutputExceeded(): bool
+	{
+		return $this->outputExceeded;
 	}
 
 
@@ -175,13 +188,19 @@ class Job
 			return false;
 		}
 
-		$this->test->stdout .= self::readAvailable($this->stdout);
+		if (!$this->outputExceeded) {
+			$this->test->stdout .= self::readAvailable($this->stdout);
+			$this->outputExceeded = strlen($this->test->stdout) + $this->getStderrSize() > self::MaxOutput;
+		}
 
 		assert($this->proc !== null);
 		$status = proc_get_status($this->proc);
 		if ($status['running']) {
 			$now = microtime(as_float: true);
-			if ($this->timeout !== null && $now + $this->duration >= $this->timeout) { // $duration holds the negative start time while running
+			if (
+				$this->outputExceeded
+				|| ($this->timeout !== null && $now + $this->duration >= $this->timeout) // $duration holds the negative start time while running
+			) {
 				if ($this->terminatedAt === null) {
 					$this->terminatedAt = $now;
 					proc_terminate($this->proc);
@@ -200,11 +219,11 @@ class Job
 		fclose($this->stdout);
 
 		if ($this->stderrFile) {
-			$this->test->stderr .= Helpers::readFile($this->stderrFile);
+			$this->test->stderr .= Helpers::readFile($this->stderrFile, self::MaxOutput);
 			unlink($this->stderrFile);
 		} elseif ($this->stderr) {
 			rewind($this->stderr);
-			$this->test->stderr .= stream_get_contents($this->stderr);
+			$this->test->stderr .= stream_get_contents($this->stderr, self::MaxOutput);
 			fclose($this->stderr);
 		}
 
@@ -228,7 +247,7 @@ class Job
 
 
 	/**
-	 * Reads what is already available in the pipe.
+	 * Reads what is already available in the pipe, at most 1 MB, because the output may keep coming.
 	 * @param  resource  $pipe
 	 */
 	private static function readAvailable($pipe): string
@@ -236,7 +255,18 @@ class Job
 		// Linux/macOS: reads without blocking
 		// Windows: a pipe always blocks, so only what is waiting in it is read
 		$length = PHP_OS_FAMILY === 'Windows' ? self::getWaitingBytes($pipe) : null;
-		return (string) stream_get_contents($pipe, $length);
+		return (string) stream_get_contents($pipe, $length ?? 1_000_000);
+	}
+
+
+	private function getStderrSize(): int
+	{
+		if ($this->stderrFile) {
+			clearstatcache();
+			return (int) filesize($this->stderrFile);
+		}
+
+		return $this->stderr ? (int) (fstat($this->stderr)['size'] ?? 0) : 0;
 	}
 
 

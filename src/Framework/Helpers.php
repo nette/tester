@@ -16,12 +16,13 @@ use function count, defined;
 class Helpers
 {
 	/**
-	 * Reads entire file into a string.
+	 * Reads entire file, or its beginning of the given length, into a string.
+	 * @param  ?int<0, max>  $length
 	 * @throws \Exception
 	 */
-	public static function readFile(string $file): string
+	public static function readFile(string $file, ?int $length = null): string
 	{
-		$content = @file_get_contents($file); // @ is escalated to exception
+		$content = @file_get_contents($file, length: $length); // @ is escalated to exception
 		if ($content === false) {
 			throw new \Exception("Unable to read file '$file'.");
 		}

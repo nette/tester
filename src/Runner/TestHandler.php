@@ -84,13 +84,19 @@ class TestHandler
 	}
 
 
-	private function createTimeoutResult(Job $job, Test $test, string $activity = ''): Test
+	/**
+	 * Returns the failure of a test terminated for exceeding a limit, or null.
+	 */
+	private function createLimitResult(Job $job, Test $test, string $activity = ''): ?Test
 	{
-		return $test->withResult(
-			Test::Failed,
-			rtrim("Timed out after {$job->getTimeout()} s $activity"),
-			$job->getDuration(),
-		);
+		$message = match (true) {
+			$job->isTimedOut() => "Timed out after {$job->getTimeout()} s",
+			$job->isOutputExceeded() => 'Output exceeded ' . Job::MaxOutput / 1_000_000 . ' MB',
+			default => null,
+		};
+		return $message === null
+			? null
+			: $test->withResult(Test::Failed, rtrim("$message $activity"), $job->getDuration());
 	}
 
 
@@ -112,8 +118,8 @@ class TestHandler
 	public function assess(Job $job): void
 	{
 		$test = $job->getTest();
-		if ($job->isTimedOut()) {
-			$this->runner->finishTest($this->createTimeoutResult($job, $test));
+		if ($res = $this->createLimitResult($job, $test)) {
+			$this->runner->finishTest($res);
 			return;
 		}
 
@@ -257,8 +263,8 @@ class TestHandler
 	/** @return Test|list<string>  finished test on error, or list of method names */
 	private function processTestCaseDiscovery(Job $job, Test $test): Test|array
 	{
-		if ($job->isTimedOut()) {
-			return $this->createTimeoutResult($job, $test, 'while listing TestCase methods');
+		if ($res = $this->createLimitResult($job, $test, 'while listing TestCase methods')) {
+			return $res;
 
 		} elseif (in_array($job->getExitCode(), [Job::CodeError, Job::CodeFail, Job::CodeSkip], true)) {
 			return $test->withResult($job->getExitCode() === Job::CodeSkip ? Test::Skipped : Test::Failed, $job->getTest()->getOutput());

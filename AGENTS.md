@@ -85,8 +85,8 @@ panel; needs `-j` >= 2, otherwise falls back to console-lines).
   cached in temp and invalidated by mtime of the class + parents + traits files, so
   it must not depend on the environment. The test count thus grows during the run.
 - **No test process outlives `Runner::run()`**: after `--stop-on-fail` running jobs
-  are finished, on an exception they are terminated; a job over its time limit is
-  terminated and reported as failed.
+  are finished, on an exception they are terminated; a job over its time limit or
+  over the output limit is terminated and reported as failed.
 - **`FileMutator` (`bypassFinals`) registers itself as the `file://` stream
   wrapper;** its `native()` must restore the original wrapper and re-register itself
   in a `finally`, or every internal fs call recurses. Preserve that dance.
