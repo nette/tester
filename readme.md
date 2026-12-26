@@ -132,6 +132,7 @@ This table shows all assertions (class `Assert` means `Tester\Assert`):
 - `Assert::exception($closure, $class, $message = null, $code = null)` -  Checks if the function throws exception. `Assert::throws()` is an alias.
 - `Assert::error($closure, $level, $message = null)` -  Checks if the function $closure throws PHP warning/notice/error.
 - `Assert::noError($closure)` -  Checks that the function $closure does not throw PHP warning/notice/error or exception.
+- `Assert::linearTime($closure)` - Reports an error if the time of the function $closure grows faster than the size of its input.
 - `Assert::match($pattern, $value)` - Compares result using regular expression or mask.
 - `Assert::notMatch($pattern, $value)` - Reports an error if $value matches the regular expression or mask.
 - `Assert::matchFile($file, $value)` - Compares result using regular expression or mask stored in a file.

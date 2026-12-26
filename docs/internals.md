@@ -44,6 +44,35 @@ literal mask that happens to be wrapped in `#`/`~` is misread as a regex. When
 editing pattern handling, keep the mask and regex branches distinct and remember
 the delimiter is the only signal.
 
+## `linearTime()` compares two times that should be equal
+
+`Assert::linearTime` finds a size whose 16 calls take a measurable time and compares
+them with **one call with a 16 times larger size**. Linear code needs the same time for
+both, quadratic 16 times more. Every part of it guards against a wrong verdict:
+
+- **Both measured times are equally long on purpose.** Tests run in parallel, and a short
+  measurement fits into one time slice of the scheduler while a longer one is
+  interrupted. When one call was compared with one larger call, linear code on a busy
+  machine looked several times slower than it was.
+- **Both sizes are measured several times in turns** and the best time of each counts.
+  Load can prolong a time, never shorten it, but either of them may be hit: a prolonged
+  larger size makes linear code look slow, a prolonged smaller one **hides quadratic
+  code**, which nobody notices, so a success takes more rounds than a failure. Turns
+  spread the measurements, so one delay does not hit all of them. A size whose best time
+  drops below the measurable one is left for a larger one, it only seemed measurable.
+- **The limit 6 lies between measured values:** linear code creating many objects reaches
+  2.6, as large data do not fit into the processor cache, quadratic code with a linear
+  part goes down to 7.
+- **Turning `pcre.jit` off is not enough.** PHP keeps compiled patterns in a cache and
+  those compiled with JIT use it regardless of the setting. The cache holds 4096
+  patterns and drops the oldest ones, so 4096 other patterns replace all of them. If PHP
+  changed that, the assertion would silently stop detecting slow regular expressions;
+  `Assert.linearTime.phpt` checks it.
+- **Time that does not depend on the size** (starting an engine, for example) has to be
+  exceeded several times, otherwise it would hide any growth. Exceeded twice, quadratic
+  code gives only 8, three times almost 11.
+- **`hrtime()`, not `getrusage()`:** processor time has a resolution of 16 ms on Windows.
+
 ## The runner reads annotations statically, then dispatches by reflection
 
 Test metadata is parsed from the file's **first docblock without executing the

@@ -18,6 +18,15 @@ class Assert
 	/** used by equal() for comparing floats */
 	private const Epsilon = 1e-10;
 
+	/** used by linearTime(), seconds */
+	private const MeasurableTime = 0.02;
+
+	/** used by linearTime(), quadratic time is measurable long before this size */
+	private const MaxSize = 1 << 20;
+
+	/** used by linearTime(), a delay caused by other processes would have to hit all of them to change the verdict */
+	private const Rounds = 3;
+
 	/** @var array<string, string> used by match(); in values, each $ followed by number is backreference */
 	public static array $patterns = [
 		'%%' => '%',            // one % character
@@ -453,6 +462,84 @@ class Assert
 		}
 
 		self::error($function, []);
+	}
+
+
+	/**
+	 * Asserts that the time a function takes grows at most linearly with the size of its input, not with its square.
+	 * PCRE JIT is off during the measurement, because it hides slow regular expressions.
+	 * @param callable(int): mixed  $function  creates an input of the given size and processes it
+	 */
+	public static function linearTime(callable $function, ?string $description = null): void
+	{
+		self::$counter++;
+		$jit = ini_set('pcre.jit', '0');
+		if ($jit) {
+			self::flushPcreCache();
+		}
+
+		try {
+			$overhead = INF;
+			for ($i = 0; $i < self::Rounds; $i++) {
+				$overhead = min($overhead, self::measureTime($function, 1, 16));
+			}
+
+			$required = max(self::MeasurableTime, 3 * $overhead);
+			for ($size = 2; ($larger = 16 * $size) <= self::MaxSize; $size *= 2) {
+				$time = $largerTime = INF;
+				for ($i = 1; $i <= 2 * self::Rounds; $i++) { // nobody notices a wrong success, so it takes more rounds than a failure
+					$time = min($time, self::measureTime($function, $size, 16));
+					if ($time <= $required) {
+						continue 2;
+					}
+
+					$largerTime = min($largerTime, self::measureTime($function, $larger, 1));
+					$slowdown = $largerTime / $time;
+					if ($i >= self::Rounds && $slowdown > 6) { // linear time gives 1, quadratic 16
+						self::fail(self::describe(
+							sprintf(
+								'Time should grow linearly, but input of size %d took %.1f times longer than 16 inputs of size %d',
+								$larger,
+								$slowdown,
+								$size,
+							),
+							$description,
+						));
+					}
+				}
+				break;
+			}
+		} finally {
+			if ($jit) {
+				ini_set('pcre.jit', $jit);
+			}
+		}
+	}
+
+
+	/**
+	 * Returns the time of repeated calls in seconds.
+	 * @param callable(int): mixed  $function
+	 */
+	private static function measureTime(callable $function, int $size, int $repeat): float
+	{
+		gc_collect_cycles();
+		$start = hrtime(true);
+		for ($i = 0; $i < $repeat; $i++) {
+			$function($size);
+		}
+		return (hrtime(true) - $start) / 1e9;
+	}
+
+
+	/**
+	 * Pushes all patterns out of the PCRE cache, those compiled with JIT would use it even when it is off.
+	 */
+	private static function flushPcreCache(): void
+	{
+		for ($i = 0; $i < 4096; $i++) { // size of the cache
+			preg_match("~$i~", '');
+		}
 	}
 
 
