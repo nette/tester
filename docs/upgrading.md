@@ -1,16 +1,22 @@
 # Upgrading nette/tester
 
+## 2.7.1
+
+- **Changed** `Tester\AssertException::setMessage()` now replaces `%%` in the message with a single `%`; previously it was kept literally; affects messages passed to `Tester\Assert::fail()` and descriptions of assertions, write `%%%%` to get `%%` (00006f2e)
+- **Changed** `Tester\Runner\Job::isRunning()` now returns `false` as soon as the test process ends and drops what its descendants write to stdout later; previously it waited until they closed the output, so a test whose `@outputMatch` expects output of a background process must wait for that process itself (83159c6c)
+- **Changed** the `tester` command now terminates a test whose output to stdout and stderr exceeds 10 MB and reports it as failed; previously the size was not limited (3bf40ab5)
+
 ## 2.7.0
 
-- **Deprecated** `$type` of `Tester\Assert::type()` with the value `'integer'`: use `'int'`; passing it triggers E_USER_DEPRECATED (5f7cf133)
-- **Signature** `Tester\TestCase::skip()`: the return type is now `never`; a subclass overriding it with `void` is a fatal error (e040ba78)
-- **Signature** `Tester\Environment::skip()`: the return type is now `never`; affects subclasses overriding it (e040ba78)
-- **Signature** `Tester\Environment::exit()`: the return type is now `never`; affects subclasses overriding it (e040ba78)
-- **Changed** `Tester\Environment::lock()` now throws `RuntimeException` when the lock directory is not given or does not exist; previously the lock file was silently created in the filesystem root, so pass an existing directory as `$path` (e3a09b04)
-- **Changed** `Tester\HttpAssert::fetch()` now aborts a request after 30 seconds; previously there was no time limit, pass a larger `$timeout` for slower requests (e6b1c748)
-- **Changed** the `@dataProvider` annotation of a `Tester\TestCase` method now fails the test with `Tester\TestCaseException` when the provider returns no data sets; previously the method was silently not run and the test passed (02c4cc64)
-- **Changed** the `tester` command now exits with code 1 when no tests are found; previously it exited with 0 (edd17303)
-- **Changed** the `tester` command now appends GitHub Actions `::error` annotations of failed tests to stdout when the `GITHUB_ACTIONS` environment variable is set and no `-o` option writes to stdout; previously the output was the same as elsewhere (3497f01f)
+- **Deprecated** `$type` of `Tester\Assert::type()` with the value `'integer'`: use `'int'`; passing it triggers E_USER_DEPRECATED (897b2b02)
+- **Signature** `Tester\TestCase::skip()`: the return type is now `never`; a subclass overriding it with `void` is a fatal error (fbed2cc3)
+- **Signature** `Tester\Environment::skip()`: the return type is now `never`; affects subclasses overriding it (fbed2cc3)
+- **Signature** `Tester\Environment::exit()`: the return type is now `never`; affects subclasses overriding it (fbed2cc3)
+- **Changed** `Tester\Environment::lock()` now throws `RuntimeException` when the lock directory is not given or does not exist; previously the lock file was silently created in the filesystem root, so pass an existing directory as `$path` (540f9719)
+- **Changed** `Tester\HttpAssert::fetch()` now aborts a request after 30 seconds; previously there was no time limit, pass a larger `$timeout` for slower requests (643cf3e1)
+- **Changed** the `@dataProvider` annotation of a `Tester\TestCase` method now fails the test with `Tester\TestCaseException` when the provider returns no data sets; previously the method was silently not run and the test passed (cf1face5)
+- **Changed** the `tester` command now exits with code 1 when no tests are found; previously it exited with 0 (32218dd6)
+- **Changed** the `tester` command now appends GitHub Actions `::error` annotations of failed tests to stdout when the `GITHUB_ACTIONS` environment variable is set and no `-o` option writes to stdout; previously the output was the same as elsewhere (72126a8d)
 
 ## 2.6.2
 
