@@ -36,6 +36,17 @@ if (extension_loaded('pcov')) {
 Assert::count($count, $engines);
 
 
+// startup errors larger than the buffer of a pipe
+$args = ['-n', '-d', 'log_errors=1'];
+for ($i = 0; $i < 50; $i++) {
+	array_push($args, '-d', 'extension=' . str_repeat('x', 400) . $i);
+}
+
+$error = (new Tester\Runner\PhpInterpreter(PHP_BINARY, $args))->getStartupError();
+Assert::true(strlen($error) > 65_536, 'size ' . strlen($error));
+Assert::contains(str_repeat('x', 400) . '49', $error);
+
+
 // createInterpreter() uses same php.ini as parent
 if (!$interpreter->isCgi()) {
 	$output = shell_exec($interpreter->withArguments(['-r', 'echo php_ini_loaded_file();'])->getCommandLine());

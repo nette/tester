@@ -28,7 +28,7 @@ class PhpInterpreter
 	{
 		$proc = @proc_open( // @ is escalated to exception
 			[$path, '--version'],
-			[['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+			[['pipe', 'r'], ['pipe', 'w'], ['null']],
 			$pipes,
 		);
 		if ($proc === false) {
@@ -45,14 +45,19 @@ class PhpInterpreter
 
 		$this->commandLine = [$path, ...$args];
 
+		$stderr = tmpfile() ?: null; // a full pipe would block the process while its stdout is being read
 		$proc = proc_open(
 			[...$this->commandLine, '-d', 'register_argc_argv=on', __DIR__ . '/info.php', 'serialized'],
-			[['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+			[['pipe', 'r'], ['pipe', 'w'], $stderr ?? ['pipe', 'w']],
 			$pipes,
 		) ?: throw new \Exception("Unable to run $path.");
 
 		$output = stream_get_contents($pipes[1]);
-		$this->error = trim(stream_get_contents($pipes[2]));
+		if ($stderr) {
+			rewind($stderr);
+		}
+
+		$this->error = trim(stream_get_contents($stderr ?? $pipes[2]));
 		if (proc_close($proc)) {
 			throw new \Exception("Unable to run $path: " . preg_replace('#[\r\n ]+#', ' ', $this->error));
 		}
