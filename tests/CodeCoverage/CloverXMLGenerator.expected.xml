@@ -21,6 +21,8 @@
       <class name="NeverLoaded">
         <metrics methods="1" coveredmethods="0" statements="2" coveredstatements="0" conditionals="0" coveredconditionals="0" elements="3" coveredelements="0"/>
       </class>
+      <line num="13" type="stmt" count="0"/>
+      <line num="14" type="stmt" count="0"/>
     </file>
   </project>
 </coverage>
