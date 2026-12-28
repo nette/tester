@@ -59,3 +59,32 @@ Assert::equal([
 		'methods' => ['f' => (object) ['start' => 1, 'end' => 1, 'visibility' => 'public']],
 	],
 ], $parsed->classes);
+
+
+// imported functions
+Assert::equal([
+	'foo' => (object) ['start' => 3, 'end' => 3],
+], $parser->parse("<?php use function strlen, count;\nuse function Foo\\bar as baz; use Foo\\{function qux, Bar};\nfunction foo() { return function () use (&\$x) {}; }")->functions);
+
+
+// first method of abstract class
+Assert::same(
+	['first', 'second'],
+	array_keys(
+		$parser->parse('<?php abstract class C { function first() {} abstract function none(); function second() {} }')->classes['C']->methods,
+	),
+);
+
+
+// methods of anonymous class do not affect the outer method
+$parsed = $parser->parse("<?php class C { function outer() {\nreturn new class { function inner() {\n} };\n}\nfunction next() {} }");
+Assert::equal([
+	'outer' => (object) ['start' => 1, 'end' => 4, 'visibility' => 'public'],
+	'next' => (object) ['start' => 5, 'end' => 5, 'visibility' => 'public'],
+], $parsed->classes['C']->methods);
+
+
+// methods without body
+$parsed = $parser->parse("<?php interface I { function a(); }\nclass C { function b() { if (1) {} } }\nif (1) { if (1) {} }");
+Assert::equal(['a' => (object) ['start' => 1, 'end' => null, 'visibility' => 'public']], $parsed->interfaces['I']->methods);
+Assert::equal(['b' => (object) ['start' => 2, 'end' => 2, 'visibility' => 'public']], $parsed->classes['C']->methods);
