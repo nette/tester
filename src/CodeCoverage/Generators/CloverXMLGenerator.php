@@ -83,6 +83,7 @@ class CloverXMLGenerator extends AbstractGenerator
 			try {
 				$source = Helpers::readFile($file);
 				$code = @$parser->parse($source); // @ - deprecations in the source are not our problem
+				$untested = @self::estimateUntestedLines($source); // @ - deprecations in the source are not our problem
 			} catch (\ParseError $e) { // e.g. file for a newer PHP version than the runner uses
 				$this->warnings[] = "Classes and functions of file '$file' are not in the report: {$e->getMessage()} on line {$e->getLine()}.";
 				$code = (object) [
@@ -92,21 +93,18 @@ class CloverXMLGenerator extends AbstractGenerator
 					'classes' => [],
 					'traits' => [],
 				];
+				$untested = [];
 			}
 
 			$projectMetrics->fileCount++;
-
-			if (empty($this->data[$file])) {
-				$coverageData = null;
-				$this->totalSum += self::countLines($file);
-			} else {
-				$coverageData = $this->data[$file];
-			}
+			$loaded = !empty($this->data[$file]);
 
 			// TODO: split to <package> by namespace?
 			$elFile = $elProject->appendChild($doc->createElement('file'));
 			$elFile->setAttribute('name', self::sanitizeXml($file));
 			$elFileMetrics = $elFile->appendChild($doc->createElement('metrics'));
+
+			$coverageData = $loaded ? $this->data[$file] : $untested;
 
 			$fileMetrics = (object) [
 				'linesOfCode' => $code->linesOfCode,
@@ -141,31 +139,26 @@ class CloverXMLGenerator extends AbstractGenerator
 			// functions have no element of their own, they are part of the file metrics
 			self::appendMetrics($fileMetrics, $this->calculateMethodMetrics($code->functions, $coverageData));
 
-			if ($coverageData !== null) { // statements outside classes and functions are known only from the coverage data
-				$statements = array_filter($coverageData, fn(int $count): bool => $count !== self::LineDead);
-				$fileMetrics->statementCount = count($statements);
-				$fileMetrics->coveredStatementCount = count(array_filter($statements, fn(int $count): bool => $count > 0));
-				$fileMetrics->elementCount = $fileMetrics->methodCount + $fileMetrics->statementCount;
-				$fileMetrics->coveredElementCount = $fileMetrics->coveredMethodCount + $fileMetrics->coveredStatementCount;
-			}
+			// statements outside classes and functions are known only from the coverage data
+			$statements = array_filter($coverageData, fn(int $count): bool => $count !== self::LineDead);
+			$fileMetrics->statementCount = count($statements);
+			$fileMetrics->coveredStatementCount = count(array_filter($statements, fn(int $count): bool => $count > 0));
+			$fileMetrics->elementCount = $fileMetrics->methodCount + $fileMetrics->statementCount;
+			$fileMetrics->coveredElementCount = $fileMetrics->coveredMethodCount + $fileMetrics->coveredStatementCount;
 
 			self::setMetricAttributes($elFileMetrics, $fileMetrics);
 
 
-			foreach ((array) $coverageData as $line => $count) {
-				if ($count === self::LineDead) {
-					continue;
-				}
-
+			foreach ($statements as $line => $count) {
 				// Line type can be 'method' but Xdebug does not report such lines as executed.
 				$elLine = $elFile->appendChild($doc->createElement('line'));
 				$elLine->setAttribute('num', (string) $line);
 				$elLine->setAttribute('type', 'stmt');
 				$elLine->setAttribute('count', (string) max(0, $count));
-
-				$this->totalSum++;
-				$this->coveredSum += $count > 0 ? 1 : 0;
 			}
+
+			$this->totalSum += $loaded ? count($statements) : self::countLines($file);
+			$this->coveredSum += $fileMetrics->coveredStatementCount;
 
 			self::appendMetrics($projectMetrics, $fileMetrics);
 		}
@@ -178,9 +171,9 @@ class CloverXMLGenerator extends AbstractGenerator
 
 	/**
 	 * @param  array<string, \stdClass>  $methods  name => info about methods or functions
-	 * @param  ?array<int, int>  $coverageData  line number => coverage count
+	 * @param  array<int, int>  $coverageData  line number => coverage count
 	 */
-	private function calculateMethodMetrics(array $methods, ?array $coverageData = null): \stdClass
+	private function calculateMethodMetrics(array $methods, array $coverageData): \stdClass
 	{
 		$stats = (object) [
 			'methodCount' => count($methods),
@@ -197,11 +190,8 @@ class CloverXMLGenerator extends AbstractGenerator
 			[$lineCount, $coveredLineCount] = $this->analyzeMethod($methodInfo, $coverageData);
 
 			$stats->statementCount += $lineCount;
-
-			if ($coverageData !== null) {
-				$stats->coveredMethodCount += $lineCount === $coveredLineCount ? 1 : 0;
-				$stats->coveredStatementCount += $coveredLineCount;
-			}
+			$stats->coveredMethodCount += $lineCount === $coveredLineCount ? 1 : 0;
+			$stats->coveredStatementCount += $coveredLineCount;
 		}
 
 		$stats->elementCount = $stats->methodCount + $stats->statementCount;
@@ -212,28 +202,91 @@ class CloverXMLGenerator extends AbstractGenerator
 
 
 	/**
-	 * @param  ?array<int, int>  $coverageData  line number => coverage count
+	 * @param  array<int, int>  $coverageData  line number => coverage count
 	 * @return array{int, int}   [line count, covered line count]
 	 */
-	private static function analyzeMethod(\stdClass $info, ?array $coverageData = null): array
+	private static function analyzeMethod(\stdClass $info, array $coverageData): array
 	{
 		$count = 0;
 		$coveredCount = 0;
 
-		if ($coverageData === null) { // Never loaded file
-			$count = (int) max(1, $info->end - $info->start - 2);
-		} else {
-			for ($i = $info->start; $i <= $info->end; $i++) {
-				if (isset($coverageData[$i]) && $coverageData[$i] !== self::LineDead) {
-					$count++;
-					if ($coverageData[$i] > 0) {
-						$coveredCount++;
-					}
+		for ($i = $info->start; $i <= $info->end; $i++) {
+			if (isset($coverageData[$i]) && $coverageData[$i] !== self::LineDead) {
+				$count++;
+				if ($coverageData[$i] > 0) {
+					$coveredCount++;
 				}
 			}
 		}
 
 		return [$count, $coveredCount];
+	}
+
+
+	/**
+	 * Estimates executable lines of a never loaded file, for which the coverage driver knows nothing.
+	 * These are lines with code inside bodies of functions and with promoted properties, or the closing line of an empty body.
+	 * @return array<int, int>  line number => LineUntested
+	 */
+	private static function estimateUntestedLines(string $code): array
+	{
+		$lines = [];
+		$level = $parentheses = 0;
+		$signature = $bodyLevel = null; // depth of parentheses around signature, level of body
+		$hasParameters = $isEmpty = false;
+
+		foreach (\PhpToken::tokenize($code, TOKEN_PARSE) as $token) {
+			if ($token->isIgnorable()) {
+				continue;
+
+			} elseif ($token->is(['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
+				$level++;
+				if ($hasParameters && $parentheses === $signature) {
+					$bodyLevel = $level;
+					$signature = null;
+				}
+			} elseif ($token->is('}')) {
+				if ($level === $bodyLevel) {
+					$bodyLevel = null;
+					if ($isEmpty) {
+						$lines[$token->line] = self::LineUntested;
+					}
+				}
+
+				$level--;
+
+			} elseif ($bodyLevel !== null) {
+				if (!$token->is(['(', ')', '[', ']', ',', ';', T_ELSE, T_TRY, T_FINALLY])) {
+					$isEmpty = false;
+					$lines[$token->line] = self::LineUntested;
+				}
+			} elseif ($token->is('(')) {
+				$parentheses++;
+
+			} elseif ($token->is(')')) {
+				$parentheses--;
+				$hasParameters = $hasParameters || $parentheses === $signature;
+
+			} elseif ($signature === null) {
+				if ($token->is(T_FUNCTION)) {
+					$signature = $parentheses;
+					$hasParameters = false;
+					$isEmpty = true;
+				}
+			} elseif ($token->is(';') && $parentheses === $signature) { // import or method without body
+				$signature = null;
+
+			} elseif (
+				$parentheses === $signature + 1
+				&& !$token->is(T_STRING)
+				&& preg_match('~^(public|protected|private|readonly|final)(\(set\))?$~Di', $token->text)
+			) { // promoted property
+				$isEmpty = false;
+				$lines[$token->line] = self::LineUntested;
+			}
+		}
+
+		return $lines;
 	}
 
 

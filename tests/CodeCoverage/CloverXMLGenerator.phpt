@@ -31,3 +31,6 @@ foreach ($files as $file) {
 $xml = $dom->saveXML();
 
 Assert::matchFile(__DIR__ . '/CloverXMLGenerator.expected.xml', $xml);
+
+// 6 of 8 statements of the loaded file are covered, all 13 non-empty lines of the never loaded one are uncovered
+Assert::same(29.0, round($generator->getCoveredPercent()));
