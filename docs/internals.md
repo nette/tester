@@ -186,8 +186,10 @@ versions report every pipe on Windows as ready. Its limits even then:
   jobs have to be split.
 
 Dead ends: with a `['socket']` descriptor the whole output may be lost when the child
-exits (seen on Windows with PHP 8.2 to 8.6). With a file, the output gets overwritten
-when a test passes its `STDOUT` to `proc_open()`.
+exits (seen on Windows with PHP 8.2 to 8.6). A connection whose both ends the runner
+keeps open would prevent that, but `proc_open()` cannot hand a socket over on Windows
+and nothing the child writes arrives. With a file, the output gets overwritten when
+a test passes its `STDOUT` to `proc_open()`.
 
 ## The runner↔child bridge: exit codes and environment variables
 
