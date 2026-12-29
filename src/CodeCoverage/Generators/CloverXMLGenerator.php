@@ -9,8 +9,6 @@ namespace Tester\CodeCoverage\Generators;
 
 use DOMDocument;
 use DOMElement;
-use Tester\CodeCoverage\PhpParser;
-use Tester\Helpers;
 use function count, extension_loaded;
 
 
@@ -47,7 +45,6 @@ class CloverXMLGenerator extends AbstractGenerator
 	protected function renderSelf(): void
 	{
 		$time = (string) time();
-		$parser = new PhpParser;
 		$this->warnings = [];
 
 		$doc = new DOMDocument;
@@ -80,31 +77,13 @@ class CloverXMLGenerator extends AbstractGenerator
 		foreach ($this->getSourceIterator() as $file) {
 			$file = (string) $file;
 
-			try {
-				$source = Helpers::readFile($file);
-				$code = @$parser->parse($source); // @ - deprecations in the source are not our problem
-				$untested = @self::estimateUntestedLines($source); // @ - deprecations in the source are not our problem
-			} catch (\ParseError $e) { // e.g. file for a newer PHP version than the runner uses
-				$this->warnings[] = "Classes and functions of file '$file' are not in the report: {$e->getMessage()} on line {$e->getLine()}.";
-				$code = (object) [
-					'linesOfCode' => max(1, substr_count($source, "\n")),
-					'linesOfComments' => 0,
-					'functions' => [],
-					'classes' => [],
-					'traits' => [],
-				];
-				$untested = [];
-			}
-
+			[$code, $coverageData] = $this->analyzeFile($file);
 			$projectMetrics->fileCount++;
-			$loaded = !empty($this->data[$file]);
 
 			// TODO: split to <package> by namespace?
 			$elFile = $elProject->appendChild($doc->createElement('file'));
 			$elFile->setAttribute('name', self::sanitizeXml($file));
 			$elFileMetrics = $elFile->appendChild($doc->createElement('metrics'));
-
-			$coverageData = $loaded ? $this->data[$file] : $untested;
 
 			$fileMetrics = (object) [
 				'linesOfCode' => $code->linesOfCode,
@@ -157,7 +136,7 @@ class CloverXMLGenerator extends AbstractGenerator
 				$elLine->setAttribute('count', (string) max(0, $count));
 			}
 
-			$this->totalSum += $loaded ? count($statements) : self::countLines($file);
+			$this->totalSum += empty($this->data[$file]) ? self::countLines($file) : count($statements);
 			$this->coveredSum += $fileMetrics->coveredStatementCount;
 
 			self::appendMetrics($projectMetrics, $fileMetrics);
@@ -220,73 +199,6 @@ class CloverXMLGenerator extends AbstractGenerator
 		}
 
 		return [$count, $coveredCount];
-	}
-
-
-	/**
-	 * Estimates executable lines of a never loaded file, for which the coverage driver knows nothing.
-	 * These are lines with code inside bodies of functions and with promoted properties, or the closing line of an empty body.
-	 * @return array<int, int>  line number => LineUntested
-	 */
-	private static function estimateUntestedLines(string $code): array
-	{
-		$lines = [];
-		$level = $parentheses = 0;
-		$signature = $bodyLevel = null; // depth of parentheses around signature, level of body
-		$hasParameters = $isEmpty = false;
-
-		foreach (\PhpToken::tokenize($code, TOKEN_PARSE) as $token) {
-			if ($token->isIgnorable()) {
-				continue;
-
-			} elseif ($token->is(['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
-				$level++;
-				if ($hasParameters && $parentheses === $signature) {
-					$bodyLevel = $level;
-					$signature = null;
-				}
-			} elseif ($token->is('}')) {
-				if ($level === $bodyLevel) {
-					$bodyLevel = null;
-					if ($isEmpty) {
-						$lines[$token->line] = self::LineUntested;
-					}
-				}
-
-				$level--;
-
-			} elseif ($bodyLevel !== null) {
-				if (!$token->is(['(', ')', '[', ']', ',', ';', T_ELSE, T_TRY, T_FINALLY])) {
-					$isEmpty = false;
-					$lines[$token->line] = self::LineUntested;
-				}
-			} elseif ($token->is('(')) {
-				$parentheses++;
-
-			} elseif ($token->is(')')) {
-				$parentheses--;
-				$hasParameters = $hasParameters || $parentheses === $signature;
-
-			} elseif ($signature === null) {
-				if ($token->is(T_FUNCTION)) {
-					$signature = $parentheses;
-					$hasParameters = false;
-					$isEmpty = true;
-				}
-			} elseif ($token->is(';') && $parentheses === $signature) { // import or method without body
-				$signature = null;
-
-			} elseif (
-				$parentheses === $signature + 1
-				&& !$token->is(T_STRING)
-				&& preg_match('~^(public|protected|private|readonly|final)(\(set\))?$~Di', $token->text)
-			) { // promoted property
-				$isEmpty = false;
-				$lines[$token->line] = self::LineUntested;
-			}
-		}
-
-		return $lines;
 	}
 
 

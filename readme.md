@@ -250,6 +250,7 @@ Options:
     --temp <path>                Path to temporary directory. Default by sys_get_temp_dir().
     --colors [1|0]               Enable or disable colors.
     --coverage <path>            Generate code coverage report to file.
+                                 Format is HTML, Clover (*.xml) or Cobertura (*cobertura*.xml).
     --coverage-src <path>        Path to source code.
     --coverage-precision <num>   Number of decimal digits in coverage percentages (default: 0).
     -h | --help                  This help.

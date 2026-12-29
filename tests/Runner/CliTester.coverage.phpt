@@ -17,6 +17,8 @@ require __DIR__ . '/../../src/Runner/CliTester.php';
 require __DIR__ . '/../../src/CodeCoverage/PhpParser.php';
 require __DIR__ . '/../../src/CodeCoverage/Generators/AbstractGenerator.php';
 require __DIR__ . '/../../src/CodeCoverage/Generators/CloverXMLGenerator.php';
+require __DIR__ . '/../../src/CodeCoverage/Generators/CoberturaXMLGenerator.php';
+require __DIR__ . '/../../src/CodeCoverage/Generators/HtmlGenerator.php';
 
 
 $source = realpath(__DIR__ . '/../../src/Runner/Test.php');
@@ -270,4 +272,33 @@ test('watch mode continues after an error', function () {
 	Assert::same(2, $runner->count);
 	unlink($watched);
 	rmdir($dir);
+});
+
+
+test('format of report is chosen by file name', function () use ($source) {
+	@mkdir($dir = __DIR__ . '/output/cobertura'); // @ - directory may already exist
+	foreach ([
+		'coverage.html' => '<!DOCTYPE html>',
+		'coverage.xml' => '<project ',
+		'cobertura.xml' => '<packages>',
+		'Cobertura-coverage.xml' => '<packages>',
+		'cobertura.html' => '<!DOCTYPE html>',
+	] as $name => $expected) {
+		file_put_contents($file = $dir . '/' . $name, serialize([$source => [1 => 1]]));
+		Assert::with(new CliTester, function () use ($file, $source): void {
+			$this->options = ['--coverage-src' => [$source], '--coverage-precision' => '0'];
+			ob_start();
+			Assert::true($this->finishCodeCoverage($file));
+			Assert::contains('100% covered', ob_get_clean());
+		});
+		Assert::contains($expected, file_get_contents($file), $name);
+	}
+	file_put_contents($file = __DIR__ . '/output/cobertura/clover.xml', serialize([$source => [1 => 1]])); // directory name is ignored
+	Assert::with(new CliTester, function () use ($file, $source): void {
+		$this->options = ['--coverage-src' => [$source], '--coverage-precision' => '0'];
+		ob_start();
+		$this->finishCodeCoverage($file);
+		ob_end_clean();
+	});
+	Assert::contains('<project ', file_get_contents($file));
 });

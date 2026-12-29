@@ -140,6 +140,7 @@ class CliTester
 				    --temp <path>                Path to temporary directory. Default by sys_get_temp_dir().
 				    --colors [1|0]               Enable or disable colors.
 				    --coverage <path>            Generate code coverage report to file.
+				                                 Format is HTML, Clover (*.xml) or Cobertura (*cobertura*.xml).
 				    --coverage-src <path>        Path to source code.
 				    --coverage-precision <num>   Number of decimal digits in coverage percentages (default: 0).
 				    -h | --help                  This help.
@@ -384,10 +385,14 @@ class CliTester
 		}
 
 		$precision = (int) $this->options['--coverage-precision'];
+		$sources = $this->options['--coverage-src'];
 		try {
-			$generator = pathinfo($file, PATHINFO_EXTENSION) === 'xml'
-				? new CodeCoverage\Generators\CloverXMLGenerator($file, $this->options['--coverage-src'])
-				: new CodeCoverage\Generators\HtmlGenerator($file, $this->options['--coverage-src'], precision: $precision);
+			$generator = match (true) {
+				pathinfo($file, PATHINFO_EXTENSION) !== 'xml'
+					=> new CodeCoverage\Generators\HtmlGenerator($file, $sources, precision: $precision),
+				stripos(basename($file), 'cobertura') !== false => new CodeCoverage\Generators\CoberturaXMLGenerator($file, $sources),
+				default => new CodeCoverage\Generators\CloverXMLGenerator($file, $sources),
+			};
 		} catch (InterruptException $e) {
 			throw $e;
 		} catch (\Throwable $e) { // file may be corrupted by a killed process
