@@ -59,3 +59,32 @@ test('source with invalid UTF-8', function () {
 	Assert::contains("\u{FFFD}", $file->content);
 	Assert::contains('$ok', $file->content);
 });
+
+
+test('precision of percentages', function () {
+	$source = realpath(__DIR__ . '/fixtures.clover/Logger.php');
+	$data = serialize([$source => [19 => 1, 20 => 1, 26 => -1]]);
+
+	foreach ([0 => ['67', 67], 2 => ['66.67', 66.67]] as $precision => [$total, $coverage]) {
+		$generator = new HtmlGenerator(FileMock::create($data), [$source], precision: $precision);
+		$generator->render($output = FileMock::create('', 'html'));
+
+		$html = file_get_contents($output);
+		Assert::contains("Code coverage $total&nbsp;%", $html);
+		Assert::contains("let precision = $precision;", $html);
+		preg_match('#let _files = (.+);\r?$#m', $html, $m);
+		Assert::equal((float) $coverage, (float) json_decode($m[1])->F0->coverage);
+	}
+
+	$generator = new HtmlGenerator(FileMock::create($data), [$source]);
+	$generator->render($output = FileMock::create('', 'html'));
+	Assert::contains('Code coverage 67&nbsp;%', file_get_contents($output));
+
+	foreach ([-1, 10] as $precision) {
+		Assert::exception(
+			fn() => new HtmlGenerator(FileMock::create($data), [$source], precision: $precision),
+			InvalidArgumentException::class,
+			'Precision must be a number from 0 to 9.',
+		);
+	}
+});

@@ -34,7 +34,13 @@ class HtmlGenerator extends AbstractGenerator
 		string $file,
 		array $sources = [],
 		private ?string $title = null,
+		/** number of decimal digits in percentages */
+		private int $precision = 0,
 	) {
+		if ($precision < 0 || $precision > 9) {
+			throw new \InvalidArgumentException('Precision must be a number from 0 to 9.');
+		}
+
 		parent::__construct($file, $sources);
 	}
 
@@ -47,6 +53,7 @@ class HtmlGenerator extends AbstractGenerator
 		$title = $this->title;
 		$classes = self::Classes;
 		$files = $this->files;
+		$precision = $this->precision;
 		$coveredPercent = $this->getCoveredPercent();
 
 		include __DIR__ . '/template.phtml';
@@ -89,7 +96,7 @@ class HtmlGenerator extends AbstractGenerator
 					}
 				}
 
-				$coverage = $total ? round($covered * 100 / $total) : 100; // only dead code, nothing left uncovered
+				$coverage = $total ? round($covered * 100 / $total, $this->precision) : 100; // only dead code, nothing left uncovered
 				$this->totalSum += $total;
 				$this->coveredSum += $covered;
 			} else {
