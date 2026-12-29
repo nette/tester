@@ -110,6 +110,14 @@ test('empty coverage file is an error', function () use ($finishCoverage) {
 });
 
 
+test('corrupted coverage file is an error', function () use ($finishCoverage) {
+	[$result, $output] = $finishCoverage(null, 'a:1:{corrupted');
+	Assert::false($result);
+	Assert::match("Generating code coverage report... failed. Content of file '%a%' is invalid.\n", $output);
+	Assert::same([false, ''], $finishCoverage('junit', 'a:1:{corrupted'));
+});
+
+
 test('raw data are left untouched', function () {
 	foreach (['a:0:{}' => true, '' => true, 'a:1:{corrupted' => false] as $data => $expected) {
 		Assert::with(new CliTester, function () use ($data, $expected): void {

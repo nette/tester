@@ -352,6 +352,7 @@ class CliTester
 		$quiet = in_array($this->stdoutFormat, ['none', 'tap', 'junit'], true);
 
 		if (!preg_match('#\.(?:html?|xml)$#D', $file)) { // raw data
+			ini_set('memory_limit', '-1'); // it applies to tests, data can be large
 			$content = Helpers::readFile($file);
 			if ($content === '' || is_array(@unserialize($content))) { // @ - file may be corrupted by a killed process
 				return true;
@@ -383,9 +384,22 @@ class CliTester
 		}
 
 		$precision = (int) $this->options['--coverage-precision'];
-		$generator = pathinfo($file, PATHINFO_EXTENSION) === 'xml'
-			? new CodeCoverage\Generators\CloverXMLGenerator($file, $this->options['--coverage-src'])
-			: new CodeCoverage\Generators\HtmlGenerator($file, $this->options['--coverage-src'], precision: $precision);
+		try {
+			$generator = pathinfo($file, PATHINFO_EXTENSION) === 'xml'
+				? new CodeCoverage\Generators\CloverXMLGenerator($file, $this->options['--coverage-src'])
+				: new CodeCoverage\Generators\HtmlGenerator($file, $this->options['--coverage-src'], precision: $precision);
+		} catch (InterruptException $e) {
+			throw $e;
+		} catch (\Throwable $e) { // file may be corrupted by a killed process
+			if ($quiet) {
+				file_put_contents('php://stderr', "Error: {$e->getMessage()}\n");
+			} else {
+				echo "failed. {$e->getMessage()}\n";
+			}
+
+			return false;
+		}
+
 		$generator->render($file);
 		if (!$quiet) {
 			echo number_format($generator->getCoveredPercent(), $precision, '.', '') . "% covered\n";

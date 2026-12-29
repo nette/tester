@@ -31,6 +31,11 @@ Assert::true(unserialize(file_get_contents($outputFile))[$source][$line] < 0);
 Collector::save();
 Assert::same(1, unserialize(file_get_contents($outputFile))[$source][$line]);
 
+// corrupted file is left for the generator, which reports it
+file_put_contents($outputFile, 'a:1:{corrupted');
+Collector::save();
+Assert::same('a:1:{corrupted', file_get_contents($outputFile));
+
 // collecting is stopped after the last save(), otherwise PHP may crash when it closes streams of userland wrappers
 register_shutdown_function(function () use ($source, $line): void {
 	register_shutdown_function(function () use ($source, $line): void {
