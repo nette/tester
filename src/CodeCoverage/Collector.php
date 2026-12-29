@@ -8,7 +8,7 @@
 namespace Tester\CodeCoverage;
 
 use pcov;
-use function defined, extension_loaded;
+use function defined, extension_loaded, ini_get;
 
 
 /**
@@ -26,11 +26,14 @@ class Collector
 	private static string $engine;
 
 
-	/** @return array<array{string, string}>  [engine name, version] */
+	/**
+	 * Returns engines able to collect the coverage, i.e. without PCOV disabled by pcov.enabled=0.
+	 * @return array<array{string, string}>  [engine name, version]
+	 */
 	public static function detectEngines(): array
 	{
 		return array_filter([
-			extension_loaded('pcov') ? [self::EnginePcov, (string) phpversion('pcov')] : null,
+			extension_loaded('pcov') && ini_get('pcov.enabled') ? [self::EnginePcov, (string) phpversion('pcov')] : null,
 			defined('PHPDBG_VERSION') ? [self::EnginePhpdbg, (string) PHPDBG_VERSION] : null,
 			extension_loaded('xdebug') ? [self::EngineXdebug, (string) phpversion('xdebug')] : null,
 		]);

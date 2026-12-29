@@ -28,7 +28,11 @@ if (extension_loaded('xdebug')) {
 	$count++;
 }
 
-if (extension_loaded('pcov')) {
+// PCOV may be disabled only in this process, so ask the interpreter itself
+$isPcovEnabled = $interpreter->isCgi()
+	? extension_loaded('pcov') && ini_get('pcov.enabled')
+	: shell_exec($interpreter->withArguments(['-r', "echo (int) ini_get('pcov.enabled');"])->getCommandLine()) === '1';
+if ($isPcovEnabled) {
 	Assert::contains([Tester\CodeCoverage\Collector::EnginePcov, phpversion('pcov')], $engines);
 	$count++;
 }

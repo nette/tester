@@ -314,7 +314,7 @@ class CliTester
 	{
 		$engines = $this->interpreter->getCodeCoverageEngines();
 		if ($engines === []) {
-			throw new \Exception("Code coverage functionality requires Xdebug or PCOV extension or PHPDBG SAPI (used {$this->interpreter->getCommandLine()})");
+			throw new \Exception("Code coverage functionality requires Xdebug or enabled PCOV extension or PHPDBG SAPI (used {$this->interpreter->getCommandLine()})");
 		}
 
 		file_put_contents($this->options['--coverage'], '');
