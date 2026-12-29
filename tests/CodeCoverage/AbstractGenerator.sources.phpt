@@ -56,6 +56,62 @@ test('file iterator can be used repeatedly', function () use ($data, $dir) {
 });
 
 
+test('symlinks', function () use ($loaded) {
+	@mkdir(__DIR__ . '/output/sources-symlinks'); // @ - directory may already exist
+	$dir = realpath(__DIR__ . '/output/sources-symlinks');
+	file_put_contents($target = $dir . DIRECTORY_SEPARATOR . 'target.php', "<?php\necho 1;\n");
+	foreach ([
+		'alias.php' => $target,
+		'outside.php' => $loaded,
+		'broken.php' => $dir . '/missing.php',
+		'directory.php' => dirname($loaded),
+	] as $name => $path) {
+		$link = $dir . DIRECTORY_SEPARATOR . $name;
+		@unlink($link); // @ - may not exist
+		if (!@symlink($path, $link)) { // @ - may be unsupported
+			return;
+		}
+	}
+
+	// coverage data contain real paths
+	$data = serialize([$target => [2 => 1], $loaded => [2 => 1, 3 => -1]]);
+	$generator = new CloverXMLGenerator(FileMock::create($data), [$dir]);
+	$generator->render($output = FileMock::create('', 'xml'));
+	$names = array_map(fn($file) => (string) $file['name'], simplexml_load_file($output)->xpath('//file'));
+	sort($names);
+	$expected = [$target, $loaded];
+	sort($expected);
+	Assert::same($expected, $names);
+	Assert::same('67', (string) round($generator->getCoveredPercent()));
+
+	$generator = new HtmlGenerator(FileMock::create($data), [$dir]);
+	$generator->render($output = FileMock::create('', 'html'));
+	Assert::contains('in 2 files', file_get_contents($output));
+	Assert::same('67', (string) round($generator->getCoveredPercent()));
+});
+
+
+test('names of files in HTML report', function () {
+	$dir = __DIR__ . '/output/sources-names';
+	@mkdir($dir); // @ - directory may already exist
+	$dir = realpath($dir) . DIRECTORY_SEPARATOR;
+	$nested = 'nested' . $dir; // contains path of the source directory
+	@mkdir($dir . $nested, recursive: true); // @ - directory may already exist or path may be invalid
+	if (!is_dir($dir . $nested)) {
+		return;
+	}
+	file_put_contents($dir . $nested . 'a.php', "<?php\n");
+	file_put_contents($dir . 'b.php', "<?php\n");
+
+	$generator = new HtmlGenerator(FileMock::create(serialize([])), [$dir]);
+	$generator->render($output = FileMock::create('', 'html'));
+	preg_match('#let _files = (.+);\r?$#m', file_get_contents($output), $m);
+	$names = array_column((array) json_decode($m[1]), 'name');
+	sort($names);
+	Assert::same(['b.php', $nested . 'a.php'], $names);
+});
+
+
 test('file which cannot be parsed', function () {
 	@mkdir(__DIR__ . '/output/sources-invalid'); // @ - directory may already exist
 	$dir = realpath(__DIR__ . '/output/sources-invalid');

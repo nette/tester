@@ -8,7 +8,7 @@
 namespace Tester\CodeCoverage\Generators;
 
 use Tester\Helpers;
-use function count;
+use function count, strlen;
 
 
 /**
@@ -105,7 +105,9 @@ class HtmlGenerator extends AbstractGenerator
 
 			$light = $total ? $total < 5 : count(file($entry) ?: []) < 50;
 			$this->files[] = (object) [
-				'name' => str_replace($commonSourcesPath, '', $entry),
+				'name' => str_starts_with($entry, $commonSourcesPath) // target of symlink may be outside
+					? substr($entry, strlen($commonSourcesPath))
+					: $entry,
 				'file' => $entry,
 				'lines' => $lines,
 				'coverage' => $coverage,

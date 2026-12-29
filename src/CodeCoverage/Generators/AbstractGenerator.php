@@ -111,7 +111,7 @@ abstract class AbstractGenerator
 
 
 	/**
-	 * Iterates over accepted files, each of them only once even if the sources overlap.
+	 * Iterates over accepted files, each of them only once even if the sources overlap or contain symlinks.
 	 */
 	protected function getSourceIterator(): \Iterator
 	{
@@ -125,8 +125,10 @@ abstract class AbstractGenerator
 				if (
 					$file->getBasename()[0] !== '.'  // . or .. or .gitignore
 					&& in_array($file->getExtension(), $this->acceptFiles, true)
+					&& (!$file->isLink() || @is_file((string) $file)) // @ - broken symlinks are skipped, target may be outside open_basedir
 				) {
-					$files[(string) $file] ??= $file;
+					$path = $file->getRealPath() ?: (string) $file;
+					$files[$path] ??= new \SplFileInfo($path); // coverage data contain real paths
 				}
 			}
 		}
