@@ -9,8 +9,6 @@ namespace Tester\CodeCoverage\Generators;
 
 use DOMDocument;
 use DOMElement;
-use Tester\CodeCoverage\PhpParser;
-use Tester\Helpers;
 use function count, extension_loaded;
 
 
@@ -47,7 +45,7 @@ class CloverXMLGenerator extends AbstractGenerator
 	protected function renderSelf(): void
 	{
 		$time = (string) time();
-		$parser = new PhpParser;
+		$this->warnings = [];
 
 		$doc = new DOMDocument;
 		$doc->formatOutput = true;
@@ -79,25 +77,13 @@ class CloverXMLGenerator extends AbstractGenerator
 		foreach ($this->getSourceIterator() as $file) {
 			$file = (string) $file;
 
+			[$code, $coverageData] = $this->analyzeFile($file);
 			$projectMetrics->fileCount++;
-
-			if (empty($this->data[$file])) {
-				$coverageData = null;
-				$this->totalSum += count(file($file, FILE_SKIP_EMPTY_LINES) ?: []);
-			} else {
-				$coverageData = $this->data[$file];
-			}
 
 			// TODO: split to <package> by namespace?
 			$elFile = $elProject->appendChild($doc->createElement('file'));
-			$elFile->setAttribute('name', $file);
+			$elFile->setAttribute('name', self::sanitizeXml($file));
 			$elFileMetrics = $elFile->appendChild($doc->createElement('metrics'));
-
-			try {
-				$code = $parser->parse(Helpers::readFile($file));
-			} catch (\ParseError $e) {
-				throw new \ParseError($e->getMessage() . ' in file ' . $file);
-			}
 
 			$fileMetrics = (object) [
 				'linesOfCode' => $code->linesOfCode,
@@ -114,6 +100,7 @@ class CloverXMLGenerator extends AbstractGenerator
 			];
 
 			foreach ([...$code->classes, ...$code->traits] as $name => $info) { // TODO: interfaces?
+				$name = self::sanitizeXml($name);
 				$elClass = $elFile->appendChild($doc->createElement('class'));
 				if (($tmp = strrpos($name, '\\')) === false) {
 					$elClass->setAttribute('name', $name);
@@ -131,31 +118,26 @@ class CloverXMLGenerator extends AbstractGenerator
 			// functions have no element of their own, they are part of the file metrics
 			self::appendMetrics($fileMetrics, $this->calculateMethodMetrics($code->functions, $coverageData));
 
-			if ($coverageData !== null) { // statements outside classes and functions are known only from the coverage data
-				$statements = array_filter($coverageData, fn(int $count): bool => $count !== self::LineDead);
-				$fileMetrics->statementCount = count($statements);
-				$fileMetrics->coveredStatementCount = count(array_filter($statements, fn(int $count): bool => $count > 0));
-				$fileMetrics->elementCount = $fileMetrics->methodCount + $fileMetrics->statementCount;
-				$fileMetrics->coveredElementCount = $fileMetrics->coveredMethodCount + $fileMetrics->coveredStatementCount;
-			}
+			// statements outside classes and functions are known only from the coverage data
+			$statements = array_filter($coverageData, fn(int $count): bool => $count !== self::LineDead);
+			$fileMetrics->statementCount = count($statements);
+			$fileMetrics->coveredStatementCount = count(array_filter($statements, fn(int $count): bool => $count > 0));
+			$fileMetrics->elementCount = $fileMetrics->methodCount + $fileMetrics->statementCount;
+			$fileMetrics->coveredElementCount = $fileMetrics->coveredMethodCount + $fileMetrics->coveredStatementCount;
 
 			self::setMetricAttributes($elFileMetrics, $fileMetrics);
 
 
-			foreach ((array) $coverageData as $line => $count) {
-				if ($count === self::LineDead) {
-					continue;
-				}
-
+			foreach ($statements as $line => $count) {
 				// Line type can be 'method' but Xdebug does not report such lines as executed.
 				$elLine = $elFile->appendChild($doc->createElement('line'));
 				$elLine->setAttribute('num', (string) $line);
 				$elLine->setAttribute('type', 'stmt');
 				$elLine->setAttribute('count', (string) max(0, $count));
-
-				$this->totalSum++;
-				$this->coveredSum += $count > 0 ? 1 : 0;
 			}
+
+			$this->totalSum += empty($this->data[$file]) ? self::countLines($file) : count($statements);
+			$this->coveredSum += $fileMetrics->coveredStatementCount;
 
 			self::appendMetrics($projectMetrics, $fileMetrics);
 		}
@@ -168,9 +150,9 @@ class CloverXMLGenerator extends AbstractGenerator
 
 	/**
 	 * @param  array<string, \stdClass>  $methods  name => info about methods or functions
-	 * @param  ?array<int, int>  $coverageData  line number => coverage count
+	 * @param  array<int, int>  $coverageData  line number => coverage count
 	 */
-	private function calculateMethodMetrics(array $methods, ?array $coverageData = null): \stdClass
+	private function calculateMethodMetrics(array $methods, array $coverageData): \stdClass
 	{
 		$stats = (object) [
 			'methodCount' => count($methods),
@@ -187,11 +169,8 @@ class CloverXMLGenerator extends AbstractGenerator
 			[$lineCount, $coveredLineCount] = $this->analyzeMethod($methodInfo, $coverageData);
 
 			$stats->statementCount += $lineCount;
-
-			if ($coverageData !== null) {
-				$stats->coveredMethodCount += $lineCount === $coveredLineCount ? 1 : 0;
-				$stats->coveredStatementCount += $coveredLineCount;
-			}
+			$stats->coveredMethodCount += $lineCount === $coveredLineCount ? 1 : 0;
+			$stats->coveredStatementCount += $coveredLineCount;
 		}
 
 		$stats->elementCount = $stats->methodCount + $stats->statementCount;
@@ -202,23 +181,19 @@ class CloverXMLGenerator extends AbstractGenerator
 
 
 	/**
-	 * @param  ?array<int, int>  $coverageData  line number => coverage count
+	 * @param  array<int, int>  $coverageData  line number => coverage count
 	 * @return array{int, int}   [line count, covered line count]
 	 */
-	private static function analyzeMethod(\stdClass $info, ?array $coverageData = null): array
+	private static function analyzeMethod(\stdClass $info, array $coverageData): array
 	{
 		$count = 0;
 		$coveredCount = 0;
 
-		if ($coverageData === null) { // Never loaded file
-			$count = (int) max(1, $info->end - $info->start - 2);
-		} else {
-			for ($i = $info->start; $i <= $info->end; $i++) {
-				if (isset($coverageData[$i]) && $coverageData[$i] !== self::LineDead) {
-					$count++;
-					if ($coverageData[$i] > 0) {
-						$coveredCount++;
-					}
+		for ($i = $info->start; $i <= $info->end; $i++) {
+			if (isset($coverageData[$i]) && $coverageData[$i] !== self::LineDead) {
+				$count++;
+				if ($coverageData[$i] > 0) {
+					$coveredCount++;
 				}
 			}
 		}

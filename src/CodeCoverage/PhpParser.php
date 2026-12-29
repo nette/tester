@@ -55,7 +55,9 @@ class PhpParser
 		$tokens = \PhpToken::tokenize($code, TOKEN_PARSE);
 
 		$level = 0;
-		$classLevel = $functionLevel = null;
+		$classLevel = null;
+		$parentheses = 0;
+		$openFunctions = []; // [level of body, depth of parentheses, info] of functions whose end was not found yet
 		$namespace = '';
 		$line = 1;
 
@@ -112,7 +114,11 @@ class PhpParser
 					break;
 
 				case T_FUNCTION:
-					if (($name = self::fetch($tokens, T_STRING)) && !isset($isAbstract)) {
+					if (
+						($name = self::fetch($tokens, T_STRING))
+						&& !isset($isAbstract)
+						&& (current($tokens) ?: null)?->text === '(' // it is not an import
+					) {
 						if (isset($class) && $level === $classLevel) {
 							$function = &$class->methods[$name];
 							$function = (object) [
@@ -129,7 +135,8 @@ class PhpParser
 							];
 						}
 
-						$functionLevel = $level + 1;
+						$openFunctions[] = [$level + 1, $parentheses, $function];
+						unset($function);
 					}
 
 					unset($visibility, $isAbstract);
@@ -139,12 +146,31 @@ class PhpParser
 				case T_DOLLAR_OPEN_CURLY_BRACES:
 				case ord('{'):
 					$level++;
+					unset($isAbstract); // of a class or property
+					break;
+
+				case ord(';'):
+					unset($isAbstract);
+					if ($openFunctions && end($openFunctions)[0] > $level) { // method without body
+						array_pop($openFunctions);
+					}
+					break;
+
+				case ord('('):
+					$parentheses++;
+					break;
+
+				case ord(')'):
+					$parentheses--;
 					break;
 
 				case ord('}'):
-					if (isset($function) && $level === $functionLevel) {
-						$function->end = $line;
-						unset($function);
+					if (
+						$openFunctions
+						&& end($openFunctions)[0] === $level
+						&& end($openFunctions)[1] === $parentheses // it is not a hook of promoted property
+					) {
+						array_pop($openFunctions)[2]->end = $line;
 
 					} elseif (isset($class) && $level === $classLevel) {
 						$class->end = $line;

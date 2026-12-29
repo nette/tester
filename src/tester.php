@@ -32,6 +32,7 @@ require __DIR__ . '/CodeCoverage/PhpParser.php';
 require __DIR__ . '/CodeCoverage/Generators/AbstractGenerator.php';
 require __DIR__ . '/CodeCoverage/Generators/HtmlGenerator.php';
 require __DIR__ . '/CodeCoverage/Generators/CloverXMLGenerator.php';
+require __DIR__ . '/CodeCoverage/Generators/CoberturaXMLGenerator.php';
 
 
 die((new Tester\Runner\CliTester)->run());

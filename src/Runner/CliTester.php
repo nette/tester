@@ -8,7 +8,7 @@
 namespace Tester\Runner;
 
 use Tester\{Ansi, CodeCoverage, Dumper, Environment, Helpers};
-use function count, function_exists, in_array, ini_get;
+use function count, function_exists, in_array, ini_get, is_array;
 use const PHP_SAPI;
 
 
@@ -88,13 +88,13 @@ class CliTester
 		register_shutdown_function(fn() => print Ansi::showCursor());
 
 		if ($this->options['--watch']) {
-			$this->watch($runner);
+			$this->watch($runner, $coverageFile ?? null);
 			return 0;
 		}
 
 		$result = $runner->run();
 
-		if (isset($coverageFile) && preg_match('#\.(?:html?|xml)$#D', $coverageFile)) {
+		if (isset($coverageFile)) {
 			$result = $this->finishCodeCoverage($coverageFile) && $result;
 		}
 
@@ -140,7 +140,9 @@ class CliTester
 				    --temp <path>                Path to temporary directory. Default by sys_get_temp_dir().
 				    --colors [1|0]               Enable or disable colors.
 				    --coverage <path>            Generate code coverage report to file.
+				                                 Format is HTML, Clover (*.xml) or Cobertura (*cobertura*.xml).
 				    --coverage-src <path>        Path to source code.
+				    --coverage-precision <num>   Number of decimal digits in coverage percentages (default: 0).
 				    -h | --help                  This help.
 				    --version                    Show version and exit.
 
@@ -160,6 +162,12 @@ class CliTester
 				'--debug' => [],
 				'--cider' => [],
 				'--coverage-src' => [CommandLine::RealPath => true, CommandLine::Repeatable => true],
+				'--coverage-precision' => [CommandLine::Normalizer => function ($arg) {
+					if (!preg_match('~^\d$~D', (string) $arg) || $arg === true) {
+						throw new \Exception('Value of option --coverage-precision must be a number from 0 to 9.');
+					}
+					return $arg;
+				}],
 				'-o' => [CommandLine::Repeatable => true, CommandLine::Normalizer => function ($arg) use (&$outputFiles) {
 					[$format, $file] = explode(':', $arg, 2) + [1 => null];
 
@@ -307,7 +315,7 @@ class CliTester
 	{
 		$engines = $this->interpreter->getCodeCoverageEngines();
 		if ($engines === []) {
-			throw new \Exception("Code coverage functionality requires Xdebug or PCOV extension or PHPDBG SAPI (used {$this->interpreter->getCommandLine()})");
+			throw new \Exception("Code coverage functionality requires Xdebug or enabled PCOV extension or PHPDBG SAPI (used {$this->interpreter->getCommandLine()})");
 		}
 
 		file_put_contents($this->options['--coverage'], '');
@@ -321,6 +329,10 @@ class CliTester
 
 		if ($engine === CodeCoverage\Collector::EngineXdebug && version_compare($version, '3.0.0', '>=')) {
 			$runner->addPhpIniOption('xdebug.mode', ltrim(ini_get('xdebug.mode') . ',coverage', ','));
+			$mode = $runner->getEnvironmentVariables()['XDEBUG_MODE'] ?? (string) getenv('XDEBUG_MODE');
+			if ($mode !== '') { // has precedence over xdebug.mode
+				$runner->setEnvironmentVariable('XDEBUG_MODE', "$mode,coverage");
+			}
 		}
 
 		if ($engine === CodeCoverage\Collector::EnginePcov && count($this->options['--coverage-src'])) {
@@ -333,12 +345,30 @@ class CliTester
 
 
 	/**
-	 * Generates the coverage report; returns false when it cannot be generated.
+	 * Generates the coverage report if the file is to contain it; returns false when it cannot be generated.
 	 */
 	private function finishCodeCoverage(string $file): bool
 	{
 		// stdout with a machine-readable format must contain nothing else
 		$quiet = in_array($this->stdoutFormat, ['none', 'tap', 'junit'], true);
+
+		if (!preg_match('#\.(?:html?|xml)$#D', $file)) { // raw data
+			ini_set('memory_limit', '-1'); // it applies to tests, data can be large
+			$content = Helpers::readFile($file);
+			if ($content === '' || is_array(@unserialize($content))) { // @ - file may be corrupted by a killed process
+				return true;
+			}
+
+			$message = "Content of coverage file '$file' is invalid.";
+			if ($quiet) {
+				file_put_contents('php://stderr', "Error: $message\n");
+			} else {
+				echo Ansi::colorize("Error: $message", 'red') . "\n";
+			}
+
+			return false;
+		}
+
 		if (!$quiet) {
 			echo 'Generating code coverage report... ';
 		}
@@ -354,19 +384,45 @@ class CliTester
 			return false;
 		}
 
-		$generator = pathinfo($file, PATHINFO_EXTENSION) === 'xml'
-			? new CodeCoverage\Generators\CloverXMLGenerator($file, $this->options['--coverage-src'])
-			: new CodeCoverage\Generators\HtmlGenerator($file, $this->options['--coverage-src']);
+		$precision = (int) $this->options['--coverage-precision'];
+		$sources = $this->options['--coverage-src'];
+		try {
+			$generator = match (true) {
+				pathinfo($file, PATHINFO_EXTENSION) !== 'xml'
+					=> new CodeCoverage\Generators\HtmlGenerator($file, $sources, precision: $precision),
+				stripos(basename($file), 'cobertura') !== false => new CodeCoverage\Generators\CoberturaXMLGenerator($file, $sources),
+				default => new CodeCoverage\Generators\CloverXMLGenerator($file, $sources),
+			};
+		} catch (InterruptException $e) {
+			throw $e;
+		} catch (\Throwable $e) { // file may be corrupted by a killed process
+			if ($quiet) {
+				file_put_contents('php://stderr', "Error: {$e->getMessage()}\n");
+			} else {
+				echo "failed. {$e->getMessage()}\n";
+			}
+
+			return false;
+		}
+
 		$generator->render($file);
 		if (!$quiet) {
-			echo round($generator->getCoveredPercent()) . "% covered\n";
+			echo number_format($generator->getCoveredPercent(), $precision, '.', '') . "% covered\n";
+		}
+
+		foreach ($generator->getWarnings() as $warning) {
+			if ($quiet) {
+				file_put_contents('php://stderr', "Warning: $warning\n");
+			} else {
+				echo Ansi::colorize("Warning: $warning", 'yellow') . "\n";
+			}
 		}
 
 		return true;
 	}
 
 
-	private function watch(Runner $runner): void
+	private function watch(Runner $runner, ?string $coverageFile): void
 	{
 		$prev = [];
 		$counter = 0;
@@ -389,8 +445,17 @@ class CliTester
 				}
 
 				try {
+					if ($coverageFile !== null) {
+						file_put_contents($coverageFile, ''); // contains the report of the previous run
+					}
+
 					$runner->run();
-				} catch (\ErrorException $e) {
+					if ($coverageFile !== null) {
+						$this->finishCodeCoverage($coverageFile);
+					}
+				} catch (InterruptException $e) {
+					throw $e;
+				} catch (\Throwable $e) {
 					$this->displayException($e);
 				}
 

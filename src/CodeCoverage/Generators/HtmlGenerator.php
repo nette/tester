@@ -8,7 +8,7 @@
 namespace Tester\CodeCoverage\Generators;
 
 use Tester\Helpers;
-use function count;
+use function count, strlen;
 
 
 /**
@@ -22,7 +22,7 @@ class HtmlGenerator extends AbstractGenerator
 		self::LineDead => 'dead', // dead code
 	];
 
-	/** @var list<object{name: string, file: string, lines: array<int, int>, coverage: int|float, total: int, class: string|null}> */
+	/** @var list<object{name: string, file: string, lines: array<int, int>, coverage: int|float, total: int, covered: int, weight: int, class: string|null}> */
 	private array $files = [];
 
 
@@ -34,7 +34,13 @@ class HtmlGenerator extends AbstractGenerator
 		string $file,
 		array $sources = [],
 		private ?string $title = null,
+		/** number of decimal digits in percentages */
+		private int $precision = 0,
 	) {
+		if ($precision < 0 || $precision > 9) {
+			throw new \InvalidArgumentException('Precision must be a number from 0 to 9.');
+		}
+
 		parent::__construct($file, $sources);
 	}
 
@@ -47,6 +53,7 @@ class HtmlGenerator extends AbstractGenerator
 		$title = $this->title;
 		$classes = self::Classes;
 		$files = $this->files;
+		$precision = $this->precision;
 		$coveredPercent = $this->getCoveredPercent();
 
 		include __DIR__ . '/template.phtml';
@@ -89,20 +96,24 @@ class HtmlGenerator extends AbstractGenerator
 					}
 				}
 
-				$coverage = $total ? round($covered * 100 / $total) : 100; // only dead code, nothing left uncovered
-				$this->totalSum += $total;
-				$this->coveredSum += $covered;
-			} else {
-				$this->totalSum += count(file($entry, FILE_SKIP_EMPTY_LINES) ?: []);
+				$coverage = $total ? round($covered * 100 / $total, $this->precision) : 100; // only dead code, nothing left uncovered
 			}
+
+			$weight = $loaded ? $total : self::countLines($entry);
+			$this->totalSum += $weight;
+			$this->coveredSum += $covered;
 
 			$light = $total ? $total < 5 : count(file($entry) ?: []) < 50;
 			$this->files[] = (object) [
-				'name' => str_replace($commonSourcesPath, '', $entry),
+				'name' => str_starts_with($entry, $commonSourcesPath) // target of symlink may be outside
+					? substr($entry, strlen($commonSourcesPath))
+					: $entry,
 				'file' => $entry,
 				'lines' => $lines,
 				'coverage' => $coverage,
 				'total' => $total,
+				'covered' => $covered,
+				'weight' => $weight,
 				'class' => $light ? 'light' : ($loaded ? null : 'not-loaded'),
 			];
 		}

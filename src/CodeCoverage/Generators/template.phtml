@@ -106,7 +106,8 @@
 
 	.number {
 		text-align: right;
-		width: 50px;
+		white-space: nowrap;
+		width: <?= $precision ? 'calc(50px + ' . ($precision + 1) . 'ch)' : '50px' ?>;
 	}
 
 	.bar {
@@ -228,6 +229,8 @@ $assignArrayByPath = function (array &$arr, stdClass $info, string $value): void
 		}
 		$arr['count'] = isset($arr['count']) ? $arr['count'] + 1 : 1;
 		$arr['coverage'] = isset($arr['coverage']) ? $arr['coverage'] + $info->coverage : $info->coverage;
+		$arr['covered'] = ($arr['covered'] ?? 0) + $info->covered;
+		$arr['weight'] = ($arr['weight'] ?? 0) + $info->weight;
 	}
 	$arr = $value;
 };
@@ -277,7 +280,7 @@ foreach ($files as $id => $info) {
 } ?>
 
 <h1>
-	<?= $title ? htmlspecialchars("$title - ") : ''; ?>Code coverage <?= round($coveredPercent) ?>&nbsp;%
+	<?= $title ? htmlspecialchars("$title - ") : ''; ?>Code coverage <?= number_format($coveredPercent, $precision, '.', '') ?>&nbsp;%
 	<small>sources have <?= number_format($allLinesCount) ?> lines of code in <?= number_format(count($files)) ?> files</small>
 </h1>
 
@@ -314,8 +317,9 @@ foreach ($files as $id => $info) {
 
 <script>
 	(function() {
-		let _files = <?= json_encode($jsonData) ?>;
-		let _directories = <?= json_encode($directories) ?>;
+		let _files = <?= json_encode($jsonData, JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+		let _directories = <?= json_encode($directories, JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+		let precision = <?= json_encode($precision) ?>;
 		let isFilesInitialized = false;
 		let isDirectoriesInitialized = false;
 
@@ -376,7 +380,7 @@ foreach ($files as $id => $info) {
 				return;
 			}
 			let el = document.getElementById('tree');
-			el.innerHTML = createDirectory(_directories.files);
+			el.innerHTML = createDirectory(_directories.files || {});
 			isDirectoriesInitialized = true;
 		}
 
@@ -402,7 +406,8 @@ foreach ($files as $id => $info) {
 					coverage = dir.coverage;
 				} else {
 					id = 'T' + (++directoryCounter); // paths may contain characters not usable in an id
-					coverage = dir.count === 0 ? 0 : Math.round(dir.coverage / dir.count);
+					coverage = dir.weight ? dir.covered * 100 / dir.weight : dir.coverage / dir.count;
+					coverage = Number(coverage.toFixed(precision));
 				}
 
 				let html = createFileInfo(id, {
@@ -447,7 +452,7 @@ foreach ($files as $id => $info) {
 			toggleClass = toggleClass || 'toggle';
 			return '<table>' +
 				'<tbody><tr' + (file.class ? (' class="' + file.class + '"') : '') + '>' +
-				'<td class="number"><small>' + file.coverage + ' %</small></td>' +
+				'<td class="number"><small>' + file.coverage.toFixed(precision) + ' %</small></td>' +
 				'<td><div class="bar"><div style="width: ' + file.coverage + '%"></div></div></td>' +
 				'<td><a href="#' + id + '" class="' + toggleClass + '">' + escapeHtml(file.name) + (file.count ? ' <small>(' + file.count + ')</small>' : '') + '</a></td>' +
 				'</tr>' +
