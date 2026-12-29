@@ -8,7 +8,7 @@
 namespace Tester\CodeCoverage;
 
 use pcov;
-use function defined, extension_loaded;
+use function defined, extension_loaded, ini_get, is_array, strlen;
 
 
 /**
@@ -26,11 +26,14 @@ class Collector
 	private static string $engine;
 
 
-	/** @return array<array{string, string}>  [engine name, version] */
+	/**
+	 * Returns engines able to collect the coverage, i.e. without PCOV disabled by pcov.enabled=0.
+	 * @return array<array{string, string}>  [engine name, version]
+	 */
 	public static function detectEngines(): array
 	{
 		return array_filter([
-			extension_loaded('pcov') ? [self::EnginePcov, (string) phpversion('pcov')] : null,
+			extension_loaded('pcov') && ini_get('pcov.enabled') ? [self::EnginePcov, (string) phpversion('pcov')] : null,
 			defined('PHPDBG_VERSION') ? [self::EnginePhpdbg, (string) PHPDBG_VERSION] : null,
 			extension_loaded('xdebug') ? [self::EngineXdebug, (string) phpversion('xdebug')] : null,
 		]);
@@ -65,7 +68,12 @@ class Collector
 		self::{'start' . $engine}();
 
 		register_shutdown_function(function (): void {
-			register_shutdown_function(self::save(...));
+			register_shutdown_function(function (): void {
+				self::save();
+				if (self::$engine === self::EnginePcov) {
+					pcov\stop(); // PHP crashes when it closes streams of userland wrappers with PCOV running
+				}
+			});
 		});
 	}
 
@@ -96,12 +104,18 @@ class Collector
 		flock(self::$file, LOCK_EX);
 		fseek(self::$file, 0);
 		$rawContent = stream_get_contents(self::$file);
-		$original = $rawContent ? unserialize($rawContent) : [];
+		$original = $rawContent ? @unserialize($rawContent) : []; // @ - file may be corrupted by a killed process
+		if (!is_array($original)) { // generators report it, it is not an error of this test
+			flock(self::$file, LOCK_UN);
+			return;
+		}
+
 		$coverage = array_replace_recursive($negative, $original, $positive);
 
+		$content = serialize($coverage);
 		fseek(self::$file, 0);
-		ftruncate(self::$file, 0);
-		fwrite(self::$file, serialize($coverage));
+		fwrite(self::$file, $content);
+		ftruncate(self::$file, strlen($content)); // the last step, so a killed process does not leave the file empty
 		flock(self::$file, LOCK_UN);
 	}
 
@@ -136,6 +150,7 @@ class Collector
 			}
 		}
 
+		pcov\start(); // save() can be called repeatedly
 		return [$positive, $negative];
 	}
 

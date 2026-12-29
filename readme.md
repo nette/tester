@@ -251,5 +251,6 @@ Options:
     --colors [1|0]               Enable or disable colors.
     --coverage <path>            Generate code coverage report to file.
     --coverage-src <path>        Path to source code.
+    --coverage-precision <num>   Number of decimal digits in coverage percentages (default: 0).
     -h | --help                  This help.
 ```

@@ -18,8 +18,12 @@ require __DIR__ . '/../../src/Runner/Output/JUnitPrinter.php';
 require __DIR__ . '/../../src/Runner/Output/Logger.php';
 require __DIR__ . '/../../src/Runner/Output/TapPrinter.php';
 
-$tempDir = Tester\Helpers::prepareTempDir(sys_get_temp_dir()) . '/oh-test';
+$tempDir = Tester\Helpers::prepareTempDir(sys_get_temp_dir()) . '/oh-test-' . getmypid(); // tests may be run in parallel
 Tester\Helpers::purge($tempDir);
+register_shutdown_function(function () use ($tempDir): void {
+	Tester\Helpers::purge($tempDir);
+	rmdir($tempDir);
+});
 
 $runner = new Runner(createInterpreter());
 $runner->setTempDirectory($tempDir);

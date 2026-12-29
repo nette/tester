@@ -48,6 +48,7 @@ class CloverXMLGenerator extends AbstractGenerator
 	{
 		$time = (string) time();
 		$parser = new PhpParser;
+		$this->warnings = [];
 
 		$doc = new DOMDocument;
 		$doc->formatOutput = true;
@@ -79,25 +80,33 @@ class CloverXMLGenerator extends AbstractGenerator
 		foreach ($this->getSourceIterator() as $file) {
 			$file = (string) $file;
 
+			try {
+				$source = Helpers::readFile($file);
+				$code = @$parser->parse($source); // @ - deprecations in the source are not our problem
+			} catch (\ParseError $e) { // e.g. file for a newer PHP version than the runner uses
+				$this->warnings[] = "Classes and functions of file '$file' are not in the report: {$e->getMessage()} on line {$e->getLine()}.";
+				$code = (object) [
+					'linesOfCode' => max(1, substr_count($source, "\n")),
+					'linesOfComments' => 0,
+					'functions' => [],
+					'classes' => [],
+					'traits' => [],
+				];
+			}
+
 			$projectMetrics->fileCount++;
 
 			if (empty($this->data[$file])) {
 				$coverageData = null;
-				$this->totalSum += count(file($file, FILE_SKIP_EMPTY_LINES) ?: []);
+				$this->totalSum += self::countLines($file);
 			} else {
 				$coverageData = $this->data[$file];
 			}
 
 			// TODO: split to <package> by namespace?
 			$elFile = $elProject->appendChild($doc->createElement('file'));
-			$elFile->setAttribute('name', $file);
+			$elFile->setAttribute('name', self::sanitizeXml($file));
 			$elFileMetrics = $elFile->appendChild($doc->createElement('metrics'));
-
-			try {
-				$code = $parser->parse(Helpers::readFile($file));
-			} catch (\ParseError $e) {
-				throw new \ParseError($e->getMessage() . ' in file ' . $file);
-			}
 
 			$fileMetrics = (object) [
 				'linesOfCode' => $code->linesOfCode,
@@ -114,6 +123,7 @@ class CloverXMLGenerator extends AbstractGenerator
 			];
 
 			foreach ([...$code->classes, ...$code->traits] as $name => $info) { // TODO: interfaces?
+				$name = self::sanitizeXml($name);
 				$elClass = $elFile->appendChild($doc->createElement('class'));
 				if (($tmp = strrpos($name, '\\')) === false) {
 					$elClass->setAttribute('name', $name);

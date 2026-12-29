@@ -8,7 +8,8 @@
 namespace Tester\CodeCoverage\Generators;
 
 use Tester\Helpers;
-use function is_array;
+use function count, is_array;
+use const ENT_DISALLOWED, ENT_QUOTES, ENT_SUBSTITUTE, ENT_XML1, FILE_IGNORE_NEW_LINES, FILE_SKIP_EMPTY_LINES;
 
 
 /**
@@ -32,6 +33,9 @@ abstract class AbstractGenerator
 	protected int $totalSum = 0;
 	protected int $coveredSum = 0;
 
+	/** @var list<string> */
+	protected array $warnings = [];
+
 
 	/**
 	 * @param  string  $file  path to coverage.dat file
@@ -47,7 +51,7 @@ abstract class AbstractGenerator
 		$this->data = array_filter($data, fn(string $path): bool => @is_file($path), ARRAY_FILTER_USE_KEY); // @ the path may be outside open_basedir
 
 		if (!$sources) {
-			$sources = [Helpers::findCommonDirectory(array_keys($this->data))];
+			$sources = $this->data === [] ? [] : [Helpers::findCommonDirectory(array_keys($this->data))];
 
 		} else {
 			foreach ($sources as $source) {
@@ -96,22 +100,61 @@ abstract class AbstractGenerator
 	}
 
 
+	/**
+	 * Returns problems which did not prevent the report from being generated.
+	 * @return list<string>
+	 */
+	public function getWarnings(): array
+	{
+		return $this->warnings;
+	}
+
+
+	/**
+	 * Iterates over accepted files, each of them only once even if the sources overlap or contain symlinks.
+	 */
 	protected function getSourceIterator(): \Iterator
 	{
-		$iterator = new \AppendIterator;
+		$files = [];
 		foreach ($this->sources as $source) {
-			$iterator->append(
-				is_dir($source)
-					? new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source))
-					: new \ArrayIterator([new \SplFileInfo($source)]),
-			);
+			$iterator = is_dir($source)
+				? new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source))
+				: [new \SplFileInfo($source)];
+
+			foreach ($iterator as $file) {
+				if (
+					$file->getBasename()[0] !== '.'  // . or .. or .gitignore
+					&& in_array($file->getExtension(), $this->acceptFiles, true)
+					&& (!$file->isLink() || @is_file((string) $file)) // @ - broken symlinks are skipped, target may be outside open_basedir
+				) {
+					$path = $file->getRealPath() ?: (string) $file;
+					$files[$path] ??= new \SplFileInfo($path); // coverage data contain real paths
+				}
+			}
 		}
 
-		return new \CallbackFilterIterator(
-			$iterator,
-			fn(\SplFileInfo $file): bool => $file->getBasename()[0] !== '.'  // . or .. or .gitignore
-				&& in_array($file->getExtension(), $this->acceptFiles, true),
+		return new \ArrayIterator($files);
+	}
+
+
+	/**
+	 * Replaces characters which are not allowed in XML, e.g. invalid UTF-8 in names of files and classes.
+	 */
+	protected static function sanitizeXml(string $s): string
+	{
+		return htmlspecialchars_decode(
+			htmlspecialchars($s, ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8'),
+			ENT_QUOTES | ENT_XML1,
 		);
+	}
+
+
+	/**
+	 * Counts non-empty lines of a never loaded file.
+	 */
+	protected static function countLines(string $file): int
+	{
+		return count(file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
 	}
 
 
