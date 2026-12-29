@@ -9,7 +9,7 @@ namespace Tester\CodeCoverage\Generators;
 
 use Tester\Helpers;
 use function count, is_array;
-use const FILE_IGNORE_NEW_LINES, FILE_SKIP_EMPTY_LINES;
+use const ENT_DISALLOWED, ENT_QUOTES, ENT_SUBSTITUTE, ENT_XML1, FILE_IGNORE_NEW_LINES, FILE_SKIP_EMPTY_LINES;
 
 
 /**
@@ -134,6 +134,18 @@ abstract class AbstractGenerator
 		}
 
 		return new \ArrayIterator($files);
+	}
+
+
+	/**
+	 * Replaces characters which are not allowed in XML, e.g. invalid UTF-8 in names of files and classes.
+	 */
+	protected static function sanitizeXml(string $s): string
+	{
+		return htmlspecialchars_decode(
+			htmlspecialchars($s, ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8'),
+			ENT_QUOTES | ENT_XML1,
+		);
 	}
 
 

@@ -220,3 +220,16 @@ test('deprecations in sources do not break the report', function () {
 	Assert::same([], $generator->getWarnings());
 	Assert::count(1, simplexml_load_file($output)->project->file);
 });
+
+
+test('names not allowed in XML', function () {
+	@mkdir(__DIR__ . '/output/sources-xml'); // @ - directory may already exist
+	$dir = realpath(__DIR__ . '/output/sources-xml');
+	file_put_contents($dir . DIRECTORY_SEPARATOR . 'name.php', "<?php\nclass Name\xE9 {}\nclass Příliš {}\n");
+	@file_put_contents($dir . DIRECTORY_SEPARATOR . "file\xE9.php", "<?php\n"); // @ - may be unsupported by file system
+
+	$generator = new CloverXMLGenerator(FileMock::create(serialize([])), [$dir]);
+	$generator->render($output = FileMock::create('', 'xml'));
+	$names = array_map(strval(...), simplexml_load_file($output)->xpath('//class/@name'));
+	Assert::same(["Name\u{FFFD}", 'Příliš'], $names);
+});

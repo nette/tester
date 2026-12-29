@@ -105,7 +105,7 @@ class CloverXMLGenerator extends AbstractGenerator
 
 			// TODO: split to <package> by namespace?
 			$elFile = $elProject->appendChild($doc->createElement('file'));
-			$elFile->setAttribute('name', $file);
+			$elFile->setAttribute('name', self::sanitizeXml($file));
 			$elFileMetrics = $elFile->appendChild($doc->createElement('metrics'));
 
 			$fileMetrics = (object) [
@@ -123,6 +123,7 @@ class CloverXMLGenerator extends AbstractGenerator
 			];
 
 			foreach ([...$code->classes, ...$code->traits] as $name => $info) { // TODO: interfaces?
+				$name = self::sanitizeXml($name);
 				$elClass = $elFile->appendChild($doc->createElement('class'));
 				if (($tmp = strrpos($name, '\\')) === false) {
 					$elClass->setAttribute('name', $name);
