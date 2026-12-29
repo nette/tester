@@ -30,6 +30,27 @@ test('non-empty lines of never loaded file are counted', function () use ($data,
 });
 
 
+test('nothing is reported when there are neither data nor sources', function () {
+	$generator = new CloverXMLGenerator(FileMock::create(serialize([])));
+	$generator->render($output = FileMock::create('', 'xml'));
+	Assert::count(0, simplexml_load_file($output)->xpath('//file'));
+	Assert::same(0.0, (float) $generator->getCoveredPercent());
+
+	$generator = new HtmlGenerator(FileMock::create(serialize([])));
+	$generator->render($output = FileMock::create('', 'html'));
+	Assert::contains('in 0 files', file_get_contents($output));
+});
+
+
+test('directories in HTML report are weighted by lines', function () use ($data, $dir) {
+	$generator = new HtmlGenerator(FileMock::create($data), [$dir]);
+	$generator->render($output = FileMock::create('', 'html'));
+	preg_match('#let _directories = (.+);\r?$#m', file_get_contents($output), $m);
+	$directory = json_decode($m[1])->files->inner;
+	Assert::same([0, 2], [$directory->covered, $directory->weight]);
+});
+
+
 test('files of overlapping sources are reported once', function () use ($data, $dir, $loaded) {
 	$sources = [$dir, dirname($loaded) . DIRECTORY_SEPARATOR . 'inner', $loaded, $dir];
 

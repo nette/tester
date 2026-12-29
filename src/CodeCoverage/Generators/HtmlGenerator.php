@@ -22,7 +22,7 @@ class HtmlGenerator extends AbstractGenerator
 		self::LineDead => 'dead', // dead code
 	];
 
-	/** @var list<object{name: string, file: string, lines: array<int, int>, coverage: int|float, total: int, class: string|null}> */
+	/** @var list<object{name: string, file: string, lines: array<int, int>, coverage: int|float, total: int, covered: int, weight: int, class: string|null}> */
 	private array $files = [];
 
 
@@ -97,11 +97,11 @@ class HtmlGenerator extends AbstractGenerator
 				}
 
 				$coverage = $total ? round($covered * 100 / $total, $this->precision) : 100; // only dead code, nothing left uncovered
-				$this->totalSum += $total;
-				$this->coveredSum += $covered;
-			} else {
-				$this->totalSum += self::countLines($entry);
 			}
+
+			$weight = $loaded ? $total : self::countLines($entry);
+			$this->totalSum += $weight;
+			$this->coveredSum += $covered;
 
 			$light = $total ? $total < 5 : count(file($entry) ?: []) < 50;
 			$this->files[] = (object) [
@@ -112,6 +112,8 @@ class HtmlGenerator extends AbstractGenerator
 				'lines' => $lines,
 				'coverage' => $coverage,
 				'total' => $total,
+				'covered' => $covered,
+				'weight' => $weight,
 				'class' => $light ? 'light' : ($loaded ? null : 'not-loaded'),
 			];
 		}

@@ -51,7 +51,7 @@ abstract class AbstractGenerator
 		$this->data = array_filter($data, fn(string $path): bool => @is_file($path), ARRAY_FILTER_USE_KEY); // @ the path may be outside open_basedir
 
 		if (!$sources) {
-			$sources = [Helpers::findCommonDirectory(array_keys($this->data))];
+			$sources = $this->data === [] ? [] : [Helpers::findCommonDirectory(array_keys($this->data))];
 
 		} else {
 			foreach ($sources as $source) {

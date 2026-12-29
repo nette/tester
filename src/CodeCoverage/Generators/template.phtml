@@ -229,6 +229,8 @@ $assignArrayByPath = function (array &$arr, stdClass $info, string $value): void
 		}
 		$arr['count'] = isset($arr['count']) ? $arr['count'] + 1 : 1;
 		$arr['coverage'] = isset($arr['coverage']) ? $arr['coverage'] + $info->coverage : $info->coverage;
+		$arr['covered'] = ($arr['covered'] ?? 0) + $info->covered;
+		$arr['weight'] = ($arr['weight'] ?? 0) + $info->weight;
 	}
 	$arr = $value;
 };
@@ -378,7 +380,7 @@ foreach ($files as $id => $info) {
 				return;
 			}
 			let el = document.getElementById('tree');
-			el.innerHTML = createDirectory(_directories.files);
+			el.innerHTML = createDirectory(_directories.files || {});
 			isDirectoriesInitialized = true;
 		}
 
@@ -404,7 +406,8 @@ foreach ($files as $id => $info) {
 					coverage = dir.coverage;
 				} else {
 					id = 'T' + (++directoryCounter); // paths may contain characters not usable in an id
-					coverage = dir.count === 0 ? 0 : Number((dir.coverage / dir.count).toFixed(precision));
+					coverage = dir.weight ? dir.covered * 100 / dir.weight : dir.coverage / dir.count;
+					coverage = Number(coverage.toFixed(precision));
 				}
 
 				let html = createFileInfo(id, {
