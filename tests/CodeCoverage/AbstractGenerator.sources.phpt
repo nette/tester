@@ -49,6 +49,30 @@ test('files of overlapping sources are reported once', function () use ($data, $
 });
 
 
+test('only accepted files are reported', function () {
+	mkdir($dir = __DIR__ . '/output/sources-accepted-' . getmypid());
+	$dir = realpath($dir) . DIRECTORY_SEPARATOR;
+	foreach (['a.php', 'b.phtml', 'c.inc', '.hidden.php', 'readme.md'] as $name) {
+		file_put_contents($dir . $name, "<?php\n");
+	}
+
+	$getNames = function (array $sources, ?array $acceptFiles = null): array {
+		$generator = new CloverXMLGenerator(FileMock::create(serialize([])), $sources);
+		$generator->acceptFiles = $acceptFiles ?? $generator->acceptFiles;
+		$generator->render($output = FileMock::create('', 'xml'));
+		$names = array_map(fn($file) => basename((string) $file['name']), simplexml_load_file($output)->xpath('//file'));
+		sort($names);
+		return $names;
+	};
+
+	Assert::same(['a.php', 'b.phtml'], $getNames([$dir]));
+	Assert::same(['a.php'], $getNames([$dir . 'a.php', $dir . 'c.inc', $dir . '.hidden.php']));
+	Assert::same(['c.inc'], $getNames([$dir], ['inc']));
+	Tester\Helpers::purge($dir);
+	rmdir($dir);
+});
+
+
 test('file iterator can be used repeatedly', function () use ($data, $dir) {
 	$files = Assert::with(new CloverXMLGenerator(FileMock::create($data), [$dir, $dir]), fn() => $this->getSourceIterator());
 	Assert::same(2, iterator_count($files));
@@ -57,8 +81,14 @@ test('file iterator can be used repeatedly', function () use ($data, $dir) {
 
 
 test('symlinks', function () use ($loaded) {
-	@mkdir(__DIR__ . '/output/sources-symlinks'); // @ - directory may already exist
-	$dir = realpath(__DIR__ . '/output/sources-symlinks');
+	mkdir($dir = __DIR__ . '/output/sources-symlinks-' . getmypid());
+	$dir = realpath($dir);
+	register_shutdown_function(function () use ($dir): void {
+		foreach (glob("$dir/*.php") as $link) {
+			@unlink($link) || rmdir($link); // @ - Windows removes symlinks to directories by rmdir()
+		}
+		rmdir($dir);
+	});
 	file_put_contents($target = $dir . DIRECTORY_SEPARATOR . 'target.php', "<?php\necho 1;\n");
 	foreach ([
 		'alias.php' => $target,
@@ -66,9 +96,7 @@ test('symlinks', function () use ($loaded) {
 		'broken.php' => $dir . '/missing.php',
 		'directory.php' => dirname($loaded),
 	] as $name => $path) {
-		$link = $dir . DIRECTORY_SEPARATOR . $name;
-		@unlink($link); // @ - may not exist
-		if (!@symlink($path, $link)) { // @ - may be unsupported
+		if (!@symlink($path, $dir . DIRECTORY_SEPARATOR . $name)) { // @ - may be unsupported
 			return;
 		}
 	}
@@ -88,6 +116,14 @@ test('symlinks', function () use ($loaded) {
 	$generator->render($output = FileMock::create('', 'html'));
 	Assert::contains('in 2 files', file_get_contents($output));
 	Assert::same('67', (string) round($generator->getCoveredPercent()));
+
+	// target outside the sources has full path
+	preg_match('#let _files = (.+);\r?$#m', file_get_contents($output), $m);
+	$names = array_column((array) json_decode($m[1]), 'name');
+	sort($names);
+	$expected = ['target.php', $loaded];
+	sort($expected);
+	Assert::same($expected, $names);
 });
 
 
@@ -134,6 +170,7 @@ test('file which cannot be parsed', function () {
 		);
 		$el = simplexml_load_file($output)->project->file;
 		Assert::same($file, (string) $el['name']);
+		Assert::same(['3', '3'], [(string) $el->metrics['loc'], (string) $el->metrics['ncloc']], $title);
 		Assert::same($counts, array_map(fn($line) => (string) $line['count'], $el->xpath('line')), $title);
 		Assert::same($percent, (float) $generator->getCoveredPercent(), $title);
 

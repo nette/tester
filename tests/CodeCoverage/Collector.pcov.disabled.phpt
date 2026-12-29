@@ -7,12 +7,16 @@ use Tester\Runner\PhpInterpreter;
 require __DIR__ . '/../bootstrap.php';
 
 
-$interpreter = createInterpreter();
+$args = array_slice(createInterpreter()->getCommand(), 1);
+if (php_ini_scanned_files()) { // PCOV is usually enabled in one of them
+	$args = array_values(array_diff($args, ['-n']));
+}
+
+$interpreter = new PhpInterpreter(PHP_BINARY, $args);
 if (!$interpreter->hasExtension('pcov')) {
 	Tester\Environment::skip('Requires PCOV.');
 }
 
-$args = array_slice($interpreter->getCommand(), 1);
 $getEngines = fn(string $enabled): array => array_column(
 	(new PhpInterpreter(PHP_BINARY, [...$args, '-d', "pcov.enabled=$enabled"]))->getCodeCoverageEngines(),
 	0,
