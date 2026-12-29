@@ -42,12 +42,47 @@ test('nothing is reported when there are neither data nor sources', function () 
 });
 
 
+test('directory of loaded files is reported when there are no sources', function () use ($data, $loaded, $neverLoaded) {
+	$generator = new CloverXMLGenerator(FileMock::create($data));
+	$generator->render($output = FileMock::create('', 'xml'));
+	$names = array_map(fn($file) => (string) $file['name'], simplexml_load_file($output)->xpath('//file'));
+	sort($names);
+	Assert::same([$neverLoaded, $loaded], $names);
+});
+
+
 test('directories in HTML report are weighted by lines', function () use ($data, $dir) {
 	$generator = new HtmlGenerator(FileMock::create($data), [$dir]);
 	$generator->render($output = FileMock::create('', 'html'));
 	preg_match('#let _directories = (.+);\r?$#m', file_get_contents($output), $m);
 	$directory = json_decode($m[1])->files->inner;
 	Assert::same([0, 2], [$directory->covered, $directory->weight]);
+});
+
+
+test('weight of directory in HTML report is a sum of its files', function () {
+	mkdir(($dir = __DIR__ . '/output/sources-weight-' . getmypid()) . '/outer/inner', recursive: true);
+	$dir = realpath($dir) . DIRECTORY_SEPARATOR;
+	$data = [];
+	foreach ([
+		'big.php' => [2 => 1, 3 => 1, 4 => 1, 5 => -1, 6 => -2],
+		'small.php' => [2 => -1],
+		'inner' . DIRECTORY_SEPARATOR . 'nested.php' => [2 => 1, 3 => -1],
+		'neverLoaded.php' => null,
+	] as $name => $lines) {
+		file_put_contents($file = $dir . 'outer' . DIRECTORY_SEPARATOR . $name, "<?php\n\necho 1;\n"); // 2 non-empty lines
+		$data[$file] = $lines;
+	}
+
+	$generator = new HtmlGenerator(FileMock::create(serialize(array_filter($data))), [$dir]);
+	$generator->render($output = FileMock::create('', 'html'));
+	preg_match('#let _directories = (.+);\r?$#m', file_get_contents($output), $m);
+	$outer = json_decode($m[1])->files->outer;
+	Assert::same([4, 9], [$outer->covered, $outer->weight]);
+	Assert::same([1, 2], [$outer->files->inner->covered, $outer->files->inner->weight]);
+	Assert::same('44', (string) round($generator->getCoveredPercent()));
+	Tester\Helpers::purge($dir);
+	rmdir($dir);
 });
 
 
@@ -225,11 +260,30 @@ test('deprecations in sources do not break the report', function () {
 test('names not allowed in XML', function () {
 	@mkdir(__DIR__ . '/output/sources-xml'); // @ - directory may already exist
 	$dir = realpath(__DIR__ . '/output/sources-xml');
-	file_put_contents($dir . DIRECTORY_SEPARATOR . 'name.php', "<?php\nclass Name\xE9 {}\nclass Příliš {}\n");
+	file_put_contents($dir . DIRECTORY_SEPARATOR . 'name.php', "<?php\nclass Name\xE9 {}\nclass Příliš {}\nclass Name\u{FFFE} {}\n");
 	@file_put_contents($dir . DIRECTORY_SEPARATOR . "file\xE9.php", "<?php\n"); // @ - may be unsupported by file system
 
 	$generator = new CloverXMLGenerator(FileMock::create(serialize([])), [$dir]);
 	$generator->render($output = FileMock::create('', 'xml'));
 	$names = array_map(strval(...), simplexml_load_file($output)->xpath('//class/@name'));
-	Assert::same(["Name\u{FFFD}", 'Příliš'], $names);
+	Assert::same(["Name\u{FFFD}", 'Příliš', "Name\u{FFFD}"], $names);
+
+	if (is_file($dir . DIRECTORY_SEPARATOR . "file\xE9.php")) {
+		$names = array_map(fn($file) => basename((string) $file['name']), simplexml_load_file($output)->xpath('//file'));
+		sort($names);
+		Assert::same(["file\u{FFFD}.php", 'name.php'], $names);
+	}
+});
+
+
+test('names with special characters of XML', function () {
+	mkdir($dir = __DIR__ . '/output/sources-entities-' . getmypid());
+	$dir = realpath($dir);
+	file_put_contents($file = $dir . DIRECTORY_SEPARATOR . "O'Neil & Příliš &amp;.php", "<?php\n");
+
+	$generator = new CloverXMLGenerator(FileMock::create(serialize([])), [$dir]);
+	$generator->render($output = FileMock::create('', 'xml'));
+	Assert::same($file, (string) simplexml_load_file($output)->project->file['name']);
+	Tester\Helpers::purge($dir);
+	rmdir($dir);
 });

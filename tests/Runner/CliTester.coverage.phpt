@@ -229,3 +229,45 @@ test('report is generated after each run in watch mode', function () use ($sourc
 	unlink($watched);
 	rmdir($dir);
 });
+
+
+test('watch mode continues after an error', function () {
+	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
+	mkdir($dir = __DIR__ . '/output/watch-error-' . getmypid());
+	file_put_contents($watched = $dir . '/watched.php', '');
+
+	$runner = new class ($watched) extends Runner {
+		public int $count = 0;
+
+
+		public function __construct(
+			private string $watched,
+		) {
+		}
+
+
+		public function run(): bool
+		{
+			if (++$this->count > 1) {
+				throw new Tester\Runner\InterruptException;
+			}
+
+			touch($this->watched, time() + 10); // triggers the next run
+			throw new RuntimeException('Something failed.');
+		}
+	};
+
+	ob_start();
+	Assert::exception(
+		fn() => Assert::with(new CliTester, function () use ($runner, $dir): void {
+			$this->debugMode = false;
+			$this->options = ['--watch' => [$dir]];
+			$this->watch($runner, null);
+		}),
+		Tester\Runner\InterruptException::class,
+	);
+	Assert::contains("Error: Something failed.\n", Tester\Ansi::stripAnsi(ob_get_clean()));
+	Assert::same(2, $runner->count);
+	unlink($watched);
+	rmdir($dir);
+});
