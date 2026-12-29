@@ -47,10 +47,12 @@ Assert::true(strlen($error) > 65_536, 'size ' . strlen($error));
 Assert::contains(str_repeat('x', 400) . '49', $error);
 
 
-// createInterpreter() uses same php.ini as parent
+// createInterpreter() uses same php.ini and additional files as parent
 if (!$interpreter->isCgi()) {
-	$output = shell_exec($interpreter->withArguments(['-r', 'echo php_ini_loaded_file();'])->getCommandLine());
-	Assert::same(php_ini_loaded_file(), $output);
+	$output = shell_exec(
+		$interpreter->withArguments(['-r', 'echo serialize([php_ini_loaded_file(), php_ini_scanned_files()]);'])->getCommandLine(),
+	);
+	Assert::same([php_ini_loaded_file(), php_ini_scanned_files()], unserialize($output));
 }
 
 
