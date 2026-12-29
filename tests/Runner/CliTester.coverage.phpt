@@ -1,10 +1,18 @@
 <?php declare(strict_types=1);
 
+/**
+ * @timeout 60
+ */
+
 use Tester\{Assert, FileMock};
-use Tester\Runner\CliTester;
+use Tester\CodeCoverage\Collector;
+use Tester\Runner\{CliTester, PhpInterpreter, Runner};
 
 require __DIR__ . '/../bootstrap.php';
 require __DIR__ . '/../../src/Runner/CommandLine.php';
+require __DIR__ . '/../../src/Runner/exceptions.php';
+require __DIR__ . '/../../src/Runner/Runner.php';
+require __DIR__ . '/../../src/Runner/TestHandler.php';
 require __DIR__ . '/../../src/Runner/CliTester.php';
 require __DIR__ . '/../../src/CodeCoverage/PhpParser.php';
 require __DIR__ . '/../../src/CodeCoverage/Generators/AbstractGenerator.php';
@@ -74,13 +82,13 @@ test('option --coverage-precision', function () {
 
 test('file which cannot be parsed is reported', function () use ($finishCoverage, $source) {
 	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
-	file_put_contents($invalid = __DIR__ . '/output/coverage-invalid.php', '<?php class {');
+	file_put_contents($invalid = __DIR__ . '/output/coverage-invalid-' . getmypid() . '.php', '<?php class {');
 
 	[$result, $output] = $finishCoverage(null, serialize([$source => [1 => 1]]), '0', $invalid);
 	unlink($invalid);
 	Assert::true($result);
 	Assert::match(
-		"Generating code coverage report... 0% covered\nWarning: Classes and functions of file '%a%coverage-invalid.php' are not in the report: %a%\n",
+		"Generating code coverage report... 0% covered\nWarning: Classes and functions of file '%a%coverage-invalid-%d%.php' are not in the report: %a%\n",
 		Tester\Ansi::stripAnsi($output),
 	);
 });
@@ -99,4 +107,117 @@ test('empty coverage file is an error', function () use ($finishCoverage) {
 		$finishCoverage(null, ''),
 	);
 	Assert::same([false, ''], $finishCoverage('junit', ''));
+});
+
+
+test('raw data are left untouched', function () {
+	foreach (['a:0:{}' => true, '' => true, 'a:1:{corrupted' => false] as $data => $expected) {
+		Assert::with(new CliTester, function () use ($data, $expected): void {
+			ob_start();
+			Assert::same($expected, $this->finishCodeCoverage($file = FileMock::create($data, 'dat')));
+			$output = Tester\Ansi::stripAnsi(ob_get_clean());
+			Assert::same($expected ? '' : "Error: Content of coverage file '$file' is invalid.\n", $output);
+			Assert::same($data, file_get_contents($file));
+		});
+	}
+});
+
+
+test('XDEBUG_MODE has precedence over xdebug.mode', function () {
+	$interpreter = new class extends PhpInterpreter {
+		public function __construct()
+		{
+		}
+
+
+		public function getCodeCoverageEngines(): array
+		{
+			return [[Collector::EngineXdebug, '3.5.0']];
+		}
+
+
+		public function withPhpIniOption(string $name, ?string $value = null): static
+		{
+			return $this;
+		}
+	};
+
+	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
+	$file = __DIR__ . '/output/coverage-' . getmypid() . '.dat';
+	$original = getenv('XDEBUG_MODE');
+	foreach (['' => null, 'off' => 'off,coverage', 'debug' => 'debug,coverage'] as $mode => $expected) {
+		putenv("XDEBUG_MODE=$mode");
+		$runner = new Runner($interpreter);
+		Assert::with(new CliTester, function () use ($interpreter, $runner, $file): void {
+			$this->interpreter = $interpreter;
+			$this->options = ['--coverage' => $file, '--coverage-src' => []];
+			ob_start();
+			$this->prepareCodeCoverage($runner);
+			ob_end_clean();
+		});
+		Assert::same($expected, $runner->getEnvironmentVariables()['XDEBUG_MODE'] ?? null);
+	}
+
+	// variable set in setup script has precedence
+	putenv('XDEBUG_MODE=off');
+	$runner = new Runner($interpreter);
+	$runner->setEnvironmentVariable('XDEBUG_MODE', 'debug');
+	Assert::with(new CliTester, function () use ($interpreter, $runner, $file): void {
+		$this->interpreter = $interpreter;
+		$this->options = ['--coverage' => $file, '--coverage-src' => []];
+		ob_start();
+		$this->prepareCodeCoverage($runner);
+		ob_end_clean();
+	});
+	Assert::same('debug,coverage', $runner->getEnvironmentVariables()['XDEBUG_MODE']);
+
+	unlink($file);
+	putenv($original === false ? 'XDEBUG_MODE' : "XDEBUG_MODE=$original");
+});
+
+
+test('report is generated after each run in watch mode', function () use ($source) {
+	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
+	@mkdir($dir = __DIR__ . '/output/watch-' . getmypid()); // @ - directory may already exist
+	file_put_contents($watched = $dir . '/watched.php', '');
+	$file = FileMock::create('obsolete', 'xml');
+
+	$runner = new class ($file, $watched, serialize([$source => [1 => 1]])) extends Runner {
+		/** @var list<string> */
+		public array $contents = [];
+
+
+		public function __construct(
+			private string $file,
+			private string $watched,
+			private string $data,
+		) {
+		}
+
+
+		public function run(): bool
+		{
+			$this->contents[] = file_get_contents($this->file); // assertion here would be caught by watch()
+			if (count($this->contents) > 1) {
+				throw new Tester\Runner\InterruptException;
+			}
+
+			file_put_contents($this->file, $this->data);
+			touch($this->watched, time() + 10); // triggers the next run
+			return true;
+		}
+	};
+
+	ob_start();
+	Assert::exception(
+		fn() => Assert::with(new CliTester, function () use ($runner, $file, $source, $dir): void {
+			$this->options = ['--watch' => [$dir], '--coverage-src' => [$source], '--coverage-precision' => '0'];
+			$this->watch($runner, $file);
+		}),
+		Tester\Runner\InterruptException::class,
+	);
+	Assert::contains('100% covered', ob_get_clean());
+	Assert::same(['', ''], $runner->contents); // previous report is removed
+	unlink($watched);
+	rmdir($dir);
 });

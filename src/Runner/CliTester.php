@@ -8,7 +8,7 @@
 namespace Tester\Runner;
 
 use Tester\{Ansi, CodeCoverage, Dumper, Environment, Helpers};
-use function count, function_exists, in_array, ini_get;
+use function count, function_exists, in_array, ini_get, is_array;
 use const PHP_SAPI;
 
 
@@ -88,13 +88,13 @@ class CliTester
 		register_shutdown_function(fn() => print Ansi::showCursor());
 
 		if ($this->options['--watch']) {
-			$this->watch($runner);
+			$this->watch($runner, $coverageFile ?? null);
 			return 0;
 		}
 
 		$result = $runner->run();
 
-		if (isset($coverageFile) && preg_match('#\.(?:html?|xml)$#D', $coverageFile)) {
+		if (isset($coverageFile)) {
 			$result = $this->finishCodeCoverage($coverageFile) && $result;
 		}
 
@@ -328,6 +328,10 @@ class CliTester
 
 		if ($engine === CodeCoverage\Collector::EngineXdebug && version_compare($version, '3.0.0', '>=')) {
 			$runner->addPhpIniOption('xdebug.mode', ltrim(ini_get('xdebug.mode') . ',coverage', ','));
+			$mode = $runner->getEnvironmentVariables()['XDEBUG_MODE'] ?? (string) getenv('XDEBUG_MODE');
+			if ($mode !== '') { // has precedence over xdebug.mode
+				$runner->setEnvironmentVariable('XDEBUG_MODE', "$mode,coverage");
+			}
 		}
 
 		if ($engine === CodeCoverage\Collector::EnginePcov && count($this->options['--coverage-src'])) {
@@ -340,12 +344,29 @@ class CliTester
 
 
 	/**
-	 * Generates the coverage report; returns false when it cannot be generated.
+	 * Generates the coverage report if the file is to contain it; returns false when it cannot be generated.
 	 */
 	private function finishCodeCoverage(string $file): bool
 	{
 		// stdout with a machine-readable format must contain nothing else
 		$quiet = in_array($this->stdoutFormat, ['none', 'tap', 'junit'], true);
+
+		if (!preg_match('#\.(?:html?|xml)$#D', $file)) { // raw data
+			$content = Helpers::readFile($file);
+			if ($content === '' || is_array(@unserialize($content))) { // @ - file may be corrupted by a killed process
+				return true;
+			}
+
+			$message = "Content of coverage file '$file' is invalid.";
+			if ($quiet) {
+				file_put_contents('php://stderr', "Error: $message\n");
+			} else {
+				echo Ansi::colorize("Error: $message", 'red') . "\n";
+			}
+
+			return false;
+		}
+
 		if (!$quiet) {
 			echo 'Generating code coverage report... ';
 		}
@@ -382,7 +403,7 @@ class CliTester
 	}
 
 
-	private function watch(Runner $runner): void
+	private function watch(Runner $runner, ?string $coverageFile): void
 	{
 		$prev = [];
 		$counter = 0;
@@ -405,8 +426,17 @@ class CliTester
 				}
 
 				try {
+					if ($coverageFile !== null) {
+						file_put_contents($coverageFile, ''); // contains the report of the previous run
+					}
+
 					$runner->run();
-				} catch (\ErrorException $e) {
+					if ($coverageFile !== null) {
+						$this->finishCodeCoverage($coverageFile);
+					}
+				} catch (InterruptException $e) {
+					throw $e;
+				} catch (\Throwable $e) {
 					$this->displayException($e);
 				}
 
