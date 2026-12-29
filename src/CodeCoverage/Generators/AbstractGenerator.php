@@ -8,7 +8,8 @@
 namespace Tester\CodeCoverage\Generators;
 
 use Tester\Helpers;
-use function is_array;
+use function count, is_array;
+use const FILE_IGNORE_NEW_LINES, FILE_SKIP_EMPTY_LINES;
 
 
 /**
@@ -31,6 +32,9 @@ abstract class AbstractGenerator
 	protected array $sources;
 	protected int $totalSum = 0;
 	protected int $coveredSum = 0;
+
+	/** @var list<string> */
+	protected array $warnings = [];
 
 
 	/**
@@ -96,22 +100,47 @@ abstract class AbstractGenerator
 	}
 
 
+	/**
+	 * Returns problems which did not prevent the report from being generated.
+	 * @return list<string>
+	 */
+	public function getWarnings(): array
+	{
+		return $this->warnings;
+	}
+
+
+	/**
+	 * Iterates over accepted files, each of them only once even if the sources overlap.
+	 */
 	protected function getSourceIterator(): \Iterator
 	{
-		$iterator = new \AppendIterator;
+		$files = [];
 		foreach ($this->sources as $source) {
-			$iterator->append(
-				is_dir($source)
-					? new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source))
-					: new \ArrayIterator([new \SplFileInfo($source)]),
-			);
+			$iterator = is_dir($source)
+				? new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source))
+				: [new \SplFileInfo($source)];
+
+			foreach ($iterator as $file) {
+				if (
+					$file->getBasename()[0] !== '.'  // . or .. or .gitignore
+					&& in_array($file->getExtension(), $this->acceptFiles, true)
+				) {
+					$files[(string) $file] ??= $file;
+				}
+			}
 		}
 
-		return new \CallbackFilterIterator(
-			$iterator,
-			fn(\SplFileInfo $file): bool => $file->getBasename()[0] !== '.'  // . or .. or .gitignore
-				&& in_array($file->getExtension(), $this->acceptFiles, true),
-		);
+		return new \ArrayIterator($files);
+	}
+
+
+	/**
+	 * Counts non-empty lines of a never loaded file.
+	 */
+	protected static function countLines(string $file): int
+	{
+		return count(file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
 	}
 
 

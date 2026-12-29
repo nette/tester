@@ -12,11 +12,11 @@ require __DIR__ . '/../../src/CodeCoverage/Generators/CloverXMLGenerator.php';
 
 $source = realpath(__DIR__ . '/../../src/Runner/Test.php');
 
-$finishCoverage = fn(?string $stdoutFormat, string $data): array => Assert::with(
+$finishCoverage = fn(?string $stdoutFormat, string $data, ?string $src = null): array => Assert::with(
 	new CliTester,
-	function () use ($stdoutFormat, $data, $source): array {
+	function () use ($stdoutFormat, $data, $src, $source): array {
 		$this->stdoutFormat = $stdoutFormat;
-		$this->options = ['--coverage-src' => [$source]];
+		$this->options = ['--coverage-src' => [$src ?? $source]];
 		ob_start();
 		$result = $this->finishCodeCoverage(FileMock::create($data, 'xml'));
 		return [$result, ob_get_clean()];
@@ -28,6 +28,20 @@ test('console output', function () use ($finishCoverage, $source) {
 	[$result, $output] = $finishCoverage(null, serialize([$source => [1 => 1, 2 => -1]]));
 	Assert::true($result);
 	Assert::match('Generating code coverage report... %d%%% covered', $output);
+});
+
+
+test('file which cannot be parsed is reported', function () use ($finishCoverage, $source) {
+	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
+	file_put_contents($invalid = __DIR__ . '/output/coverage-invalid.php', '<?php class {');
+
+	[$result, $output] = $finishCoverage(null, serialize([$source => [1 => 1]]), $invalid);
+	unlink($invalid);
+	Assert::true($result);
+	Assert::match(
+		"Generating code coverage report... 0% covered\nWarning: Classes and functions of file '%a%coverage-invalid.php' are not in the report: %a%\n",
+		Tester\Ansi::stripAnsi($output),
+	);
 });
 
 

@@ -93,7 +93,7 @@ class HtmlGenerator extends AbstractGenerator
 				$this->totalSum += $total;
 				$this->coveredSum += $covered;
 			} else {
-				$this->totalSum += count(file($entry, FILE_SKIP_EMPTY_LINES) ?: []);
+				$this->totalSum += self::countLines($entry);
 			}
 
 			$light = $total ? $total < 5 : count(file($entry) ?: []) < 50;

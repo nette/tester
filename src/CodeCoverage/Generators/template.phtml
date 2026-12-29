@@ -314,8 +314,8 @@ foreach ($files as $id => $info) {
 
 <script>
 	(function() {
-		let _files = <?= json_encode($jsonData) ?>;
-		let _directories = <?= json_encode($directories) ?>;
+		let _files = <?= json_encode($jsonData, JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+		let _directories = <?= json_encode($directories, JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 		let isFilesInitialized = false;
 		let isDirectoriesInitialized = false;
 

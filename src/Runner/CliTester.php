@@ -362,6 +362,14 @@ class CliTester
 			echo round($generator->getCoveredPercent()) . "% covered\n";
 		}
 
+		foreach ($generator->getWarnings() as $warning) {
+			if ($quiet) {
+				file_put_contents('php://stderr', "Warning: $warning\n");
+			} else {
+				echo Ansi::colorize("Warning: $warning", 'yellow') . "\n";
+			}
+		}
+
 		return true;
 	}
 

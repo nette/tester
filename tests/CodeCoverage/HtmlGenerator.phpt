@@ -43,3 +43,19 @@ test('line count does not depend on a trailing newline', function () {
 	ksort($lineCounts);
 	Assert::same(['with-newline.php' => 2, 'without-newline.php' => 2], $lineCounts);
 });
+
+
+test('source with invalid UTF-8', function () {
+	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
+	file_put_contents($source = __DIR__ . '/output/invalid-utf8.php', "<?php\n// \xE9\n\$ok = 1;\n");
+	$source = realpath($source);
+
+	$generator = new HtmlGenerator(FileMock::create(serialize([$source => [3 => 1]])), [$source]);
+	$generator->render($output = FileMock::create('', 'html'));
+
+	preg_match('#let _files = (.+);\r?$#m', file_get_contents($output), $m);
+	$file = json_decode($m[1])->F0;
+	Assert::same('invalid-utf8.php', $file->name);
+	Assert::contains("\u{FFFD}", $file->content);
+	Assert::contains('$ok', $file->content);
+});
