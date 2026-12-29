@@ -141,6 +141,7 @@ class CliTester
 				    --colors [1|0]               Enable or disable colors.
 				    --coverage <path>            Generate code coverage report to file.
 				    --coverage-src <path>        Path to source code.
+				    --coverage-precision <num>   Number of decimal digits in coverage percentages (default: 0).
 				    -h | --help                  This help.
 				    --version                    Show version and exit.
 
@@ -160,6 +161,12 @@ class CliTester
 				'--debug' => [],
 				'--cider' => [],
 				'--coverage-src' => [CommandLine::RealPath => true, CommandLine::Repeatable => true],
+				'--coverage-precision' => [CommandLine::Normalizer => function ($arg) {
+					if (!preg_match('~^\d$~D', (string) $arg) || $arg === true) {
+						throw new \Exception('Value of option --coverage-precision must be a number from 0 to 9.');
+					}
+					return $arg;
+				}],
 				'-o' => [CommandLine::Repeatable => true, CommandLine::Normalizer => function ($arg) use (&$outputFiles) {
 					[$format, $file] = explode(':', $arg, 2) + [1 => null];
 
@@ -307,7 +314,7 @@ class CliTester
 	{
 		$engines = $this->interpreter->getCodeCoverageEngines();
 		if ($engines === []) {
-			throw new \Exception("Code coverage functionality requires Xdebug or PCOV extension or PHPDBG SAPI (used {$this->interpreter->getCommandLine()})");
+			throw new \Exception("Code coverage functionality requires Xdebug or enabled PCOV extension or PHPDBG SAPI (used {$this->interpreter->getCommandLine()})");
 		}
 
 		file_put_contents($this->options['--coverage'], '');
@@ -354,12 +361,21 @@ class CliTester
 			return false;
 		}
 
+		$precision = (int) $this->options['--coverage-precision'];
 		$generator = pathinfo($file, PATHINFO_EXTENSION) === 'xml'
 			? new CodeCoverage\Generators\CloverXMLGenerator($file, $this->options['--coverage-src'])
-			: new CodeCoverage\Generators\HtmlGenerator($file, $this->options['--coverage-src']);
+			: new CodeCoverage\Generators\HtmlGenerator($file, $this->options['--coverage-src'], precision: $precision);
 		$generator->render($file);
 		if (!$quiet) {
-			echo round($generator->getCoveredPercent()) . "% covered\n";
+			echo number_format($generator->getCoveredPercent(), $precision, '.', '') . "% covered\n";
+		}
+
+		foreach ($generator->getWarnings() as $warning) {
+			if ($quiet) {
+				file_put_contents('php://stderr', "Warning: $warning\n");
+			} else {
+				echo Ansi::colorize("Warning: $warning", 'yellow') . "\n";
+			}
 		}
 
 		return true;
