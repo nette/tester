@@ -126,6 +126,60 @@ test('metrics', function () use ($data, $dir) {
 	Assert::same('0.6250', (string) $xml['line-rate']);
 	Assert::same(['0.7142', '0.0000'], array_map(strval(...), $xml->xpath('//package/@line-rate')));
 	Assert::same(['0.6666', '0.5000', '1.0000', '0.0000'], array_map(strval(...), $xml->xpath('//class/@line-rate')));
+	Assert::same(['1.0000', '0.0000', '0.5000', '1.0000', '0.0000'], array_map(strval(...), $xml->xpath('//method/@line-rate')));
+});
+
+
+test('attributes required by DTD', function () use ($data, $dir) {
+	$xml = render($data, [$dir]);
+	$rates = ['line-rate', 'branch-rate', 'complexity'];
+	foreach ([
+		'/coverage' => [...$rates, 'lines-covered', 'lines-valid', 'branches-covered', 'branches-valid', 'version', 'timestamp'],
+		'//package' => ['name', ...$rates],
+		'//class' => ['name', 'filename', ...$rates],
+		'//method' => ['name', 'signature', ...$rates],
+		'//line' => ['number', 'hits'],
+	] as $path => $expected) {
+		foreach ($xml->xpath($path) as $el) {
+			Assert::same($expected, array_keys(current((array) $el->attributes())), $path);
+		}
+	}
+	Assert::true(abs(time() - (int) $xml['timestamp']) < 60); // in seconds
+});
+
+
+test('packages', function () {
+	@mkdir(__DIR__ . '/output'); // @ - directory may already exist
+	$dir = __DIR__ . '/output/cobertura-packages-' . getmypid();
+	mkdir($dir . '/migrations/2024', recursive: true);
+	$dir = realpath($dir);
+	$files = [
+		$dir . DIRECTORY_SEPARATOR . 'index.php',
+		$dir . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . 'functions.php',
+		$dir . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . '2024' . DIRECTORY_SEPARATOR . 'init.php',
+	];
+	foreach ($files as $file) {
+		file_put_contents($file, "<?php\necho 1;\n");
+	}
+	$data = serialize(array_fill_keys($files, [2 => 1]));
+	$xml = render($data, array_reverse($files)); // order of sources does not matter
+	$numeric = render($data, [$dir . DIRECTORY_SEPARATOR . 'migrations']);
+
+	array_map(unlink(...), $files);
+	rmdir($dir . '/migrations/2024');
+	rmdir($dir . '/migrations');
+	rmdir($dir);
+
+	Assert::same(['.', 'migrations', 'migrations/2024'], array_map(strval(...), $xml->xpath('//package/@name')));
+	Assert::same(
+		[
+			['index.php', 'index.php'],
+			['functions.php', 'migrations/functions.php'],
+			['init.php', 'migrations/2024/init.php'],
+		],
+		array_map(fn($el) => [(string) $el['name'], (string) $el['filename']], $xml->xpath('//class')),
+	);
+	Assert::same(['.', '2024'], array_map(strval(...), $numeric->xpath('//package/@name')));
 });
 
 
@@ -137,6 +191,20 @@ test('percentage is the same as in Clover, also when rendered repeatedly', funct
 		$cobertura->render(FileMock::create('', 'xml'));
 		Assert::same($clover->getCoveredPercent(), $cobertura->getCoveredPercent());
 	}
+});
+
+
+test('code without coverage data', function () use ($dir, $loaded, $neverLoaded) {
+	$xml = render(serialize([$loaded => [34 => 1, 15 => 1, 6 => 1]]), [$loaded]);
+	Assert::same(['App\Service', 'App\Tool', 'loaded.php'], array_map(strval(...), $xml->xpath('//class/@name')));
+	Assert::same(['run', 'App\helper'], array_map(strval(...), $xml->xpath('//method/@name')));
+	[$service, $tool, $rest] = $xml->xpath('//class');
+	Assert::same([15 => 1], lines($service));
+	Assert::same([], lines($tool));
+	Assert::same([6 => 1, 34 => 1], lines($rest)); // sorted
+
+	$xml = render(serialize([$neverLoaded => []]), [$neverLoaded]);
+	Assert::same([6 => 0], lines($xml->xpath('//class')[0])); // estimated
 });
 
 
@@ -152,13 +220,17 @@ test('single file, no data', function () use ($data, $dir, $loaded) {
 
 
 test('file which cannot be parsed', function () {
-	$file = __DIR__ . '/output/cobertura-invalid.php';
+	$file = __DIR__ . '/output/cobertura-invalid-' . getmypid() . '.php';
 	file_put_contents($file, "<?php\necho 1;\nclass {");
 	$file = realpath($file);
 	$generator = new CoberturaXMLGenerator(FileMock::create(serialize([$file => [2 => 1]])), [$file]);
-	$generator->render($output = FileMock::create('', 'xml'));
+	foreach ([1, 2] as $i) { // warnings are not duplicated
+		$generator->render($output = FileMock::create('', 'xml'));
+		Assert::count(1, $generator->getWarnings());
+	}
+	(new CloverXMLGenerator(FileMock::create(serialize([])), [$file]))->render($clover = FileMock::create('', 'xml'));
 	unlink($file);
-	Assert::count(1, $generator->getWarnings());
+	Assert::same('2', (string) simplexml_load_file($clover)->project->file->metrics['loc']); // lines are counted anyway
 	Assert::same([2 => 1], lines(simplexml_load_file($output)->xpath('//class')[0]));
 });
 
@@ -200,6 +272,29 @@ test('names not allowed in XML', function () {
 	$xml = render(serialize([]), [realpath($file)]);
 	Assert::same("Name\u{FFFD}", (string) $xml->xpath('//class/@name')[0]);
 	Assert::same("method\u{FFFD}", (string) $xml->xpath('//method/@name')[0]);
+});
+
+
+test('paths not allowed in XML', function () {
+	$base = realpath(__DIR__ . '/output') . DIRECTORY_SEPARATOR . 'cobertura-paths-' . getmypid();
+	$file = $base . "\xE9/inner\xE9/file\xE9.php";
+	if (!@mkdir(dirname($file), recursive: true) || !@file_put_contents($file, "<?php\necho 1;\n")) { // @ - may be unsupported by file system
+		@rmdir(dirname($file)); // @ - may not exist
+		@rmdir(dirname($file, 2)); // @ - may not exist
+		return;
+	}
+	$data = serialize([realpath($file) => [2 => 1]]);
+	$xml = render($data, [dirname($file, 2)]);
+	(new CloverXMLGenerator(FileMock::create($data), [$file]))->render($clover = FileMock::create('', 'xml'));
+	unlink($file);
+	rmdir(dirname($file));
+	rmdir(dirname($file, 2));
+
+	Assert::same("$base\u{FFFD}" . DIRECTORY_SEPARATOR, (string) $xml->sources->source);
+	Assert::same("inner\u{FFFD}", (string) $xml->xpath('//package/@name')[0]);
+	Assert::same("file\u{FFFD}.php", (string) $xml->xpath('//class/@name')[0]);
+	Assert::same("inner\u{FFFD}/file\u{FFFD}.php", (string) $xml->xpath('//class/@filename')[0]);
+	Assert::same("$base\u{FFFD}/inner\u{FFFD}/file\u{FFFD}.php", (string) simplexml_load_file($clover)->project->file['name']);
 });
 
 

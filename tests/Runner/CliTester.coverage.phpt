@@ -282,6 +282,7 @@ test('format of report is chosen by file name', function () use ($source) {
 		'coverage.xml' => '<project ',
 		'cobertura.xml' => '<packages>',
 		'Cobertura-coverage.xml' => '<packages>',
+		'unit.cobertura.xml' => '<packages>',
 		'cobertura.html' => '<!DOCTYPE html>',
 	] as $name => $expected) {
 		file_put_contents($file = $dir . '/' . $name, serialize([$source => [1 => 1]]));
