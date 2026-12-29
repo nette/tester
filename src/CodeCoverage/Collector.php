@@ -65,7 +65,12 @@ class Collector
 		self::{'start' . $engine}();
 
 		register_shutdown_function(function (): void {
-			register_shutdown_function(self::save(...));
+			register_shutdown_function(function (): void {
+				self::save();
+				if (self::$engine === self::EnginePcov) {
+					pcov\stop(); // PHP crashes when it closes streams of userland wrappers with PCOV running
+				}
+			});
 		});
 	}
 
@@ -136,6 +141,7 @@ class Collector
 			}
 		}
 
+		pcov\start(); // save() can be called repeatedly
 		return [$positive, $negative];
 	}
 
